@@ -1538,6 +1538,71 @@
     border-top: 0;
   }
 
+  /* Gợi ý ở đầu phần hồ sơ: vuốt / lăn lên để quay lại hành trình. Mũi tên dài nhấp nháy 5 giây một lần.
+     Nằm trong khoảng đệm trên của mục "Giới thiệu chung" (không đẩy tiêu đề xuống). */
+  .back-hint {
+    display: none;
+  }
+
+  html.has-3d.stepper-on #gioi-thieu > .wrap {
+    position: relative;
+  }
+
+  html.has-3d.stepper-on .back-hint {
+    position: absolute;
+    top: -46px;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding-inline: inherit;
+    font-size: var(--step--1);
+    letter-spacing: 0.08em;
+    color: var(--son);
+    pointer-events: none;
+  }
+
+  .back-hint__arrow {
+    flex: none;
+    width: 12px;
+    height: 26px;
+    animation: back-hint-blink 5s ease-in-out infinite;
+  }
+
+  .back-hint__mouse {
+    display: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .back-hint__mouse {
+      display: inline;
+    }
+
+    .back-hint__touch {
+      display: none;
+    }
+  }
+
+  @keyframes back-hint-blink {
+    0%, 16%, 100% {
+      opacity: 1;
+      transform: none;
+    }
+
+    6% {
+      opacity: .12;
+      transform: translateY(-5px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .back-hint__arrow {
+      animation: none;
+    }
+  }
+
   /* Phần hồ sơ gối lên cuối cảnh kết: đi lên ngay sau khi trống che kín, chỉ hiện ở phần trống đã lăn qua
      (mask do JS đặt) → không còn khoảng giấy trống giữa hai phần. */
   /* Tính sao cho lúc mép sau của trống đi được nửa đường (cuộn 0,34–0,45 màn hình qua cảnh kết) tiêu đề khối đầu tiên hiện trọn dưới thanh đầu trang:
@@ -3432,6 +3497,7 @@
   <div class="profile">
     <section class="section" id="gioi-thieu">
       <div class="wrap">
+        <p class="back-hint" aria-hidden="true"><span class="back-hint__touch">Vuốt mạnh lên để quay lại hành trình</span><span class="back-hint__mouse">Lăn chuột lên để quay lại hành trình</span><svg class="back-hint__arrow" viewBox="0 0 12 26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 25V2M1.5 6.5 6 2l4.5 4.5"/></svg></p>
         <header class="section__head">
           <p class="eyebrow">Giới thiệu chung</p>
           <h2>Công ty Cổ phần Xây dựng Công trình Văn hóa Thể thao và Du lịch</h2>
@@ -4732,7 +4798,9 @@
         window.scrollTo({ top: tops[index], behavior: 'instant' });
       }
     };
-    const go = (index, ms) => {
+    // v0: vận tốc lúc bắt đầu (px/ms, theo hướng đi). Có v0 thì chạy theo đường cong nối tiếp đà cuộn tay đang có
+    // (không dừng lại rồi mới tăng tốc → không khựng); không có thì nhanh dần rồi chậm dần như thường.
+    const go = (index, ms, v0) => {
       index = THREE.MathUtils.clamp(index, 0, last);
       measure();
       const from = window.scrollY;
@@ -4742,12 +4810,20 @@
       // Đoạn công trình cuối ↔ phần hồ sơ dài hơn (trống lăn một lượt) nên chạy chậm hơn chút.
       const crossing = index === last || from > tops[last - 1] + 2;
       const duration = ms || (crossing ? 1500 : narrowQuery.matches ? 760 : 980);
-      const startAt = performance.now();
+      let startAt = performance.now();
+      let firstTick = true;
+      // Đường cong Hermite: độ dốc đầu m0 = vận tốc đang có, dừng êm ở đích (m0 ≤ 3 để không vượt quá đích).
+      const m0 = v0 ? THREE.MathUtils.clamp((v0 * duration) / Math.abs(tops[index] - from), 0, 3) : 0;
+      const curve = v0 ? (k) => (k * k * k - 2 * k * k + k) * m0 + (3 * k * k - 2 * k * k * k) : easeInOut;
       animating = true;
       const tick = (now) => {
-        const k = Math.min(1, (now - startAt) / duration);
+        // Khung đầu có thể chạy ngay trong khung đang xử lý sự kiện cuộn (mốc rAF sớm hơn startAt → k < 0, lùi lại).
+        // Đang nối đà: tính như đã chạy một khung, khung đầu đi tiếp theo đà, không đứng lại.
+        if (firstTick && v0) startAt = Math.min(startAt, now - 1000 / 60);
+        firstTick = false;
+        const k = Math.max(0, Math.min(1, (now - startAt) / duration));
         measure(); // đích đo lại mỗi khung hình: thanh địa chỉ có thể thu lại ngay trong lúc cuộn
-        window.scrollTo({ top: from + (tops[index] - from) * easeInOut(k), behavior: 'instant' });
+        window.scrollTo({ top: from + (tops[index] - from) * curve(k), behavior: 'instant' });
         if (k < 1) { frame = requestAnimationFrame(tick); return; }
         animating = false;
         if (!touching) root.classList.remove('scroll-lock'); // ngón tay còn đặt trên màn hình: mở khóa lúc nhấc tay
@@ -4822,7 +4898,17 @@
       const box = target && target.closest ? target.closest('[data-journey] .chapter') : null;
       return !!box && box.scrollHeight > box.clientHeight + 1;
     };
+    // Tốc độ ngón tay lúc nhấc tay (px/ms), đo trên ~100ms cuối.
+    let touchTrail = [];
+    const touchSpeed = () => {
+      const lastP = touchTrail[touchTrail.length - 1];
+      if (!lastP) return 0;
+      const first = touchTrail.find((p) => lastP.t - p.t <= 100) || lastP;
+      return lastP.t > first.t ? Math.abs(lastP.y - first.y) / (lastP.t - first.t) : 0;
+    };
     const onTouchMove = (e) => {
+      touchTrail.push({ t: performance.now(), y: e.touches[0].clientY });
+      if (touchTrail.length > 12) touchTrail.shift();
       if (touchMode === 'native') return;
       touchDy = touchY - e.touches[0].clientY;
       // Giữa hành trình: chặn ngay từ lần di chuyển đầu (chưa đủ 6px). Safari (iPhone) để lọt lần đầu là tự cuộn trang
@@ -4847,6 +4933,7 @@
       touching = true;
       touchY = e.touches[0].clientY;
       touchDy = 0;
+      touchTrail = [];
       touchTarget = e.target;
       touchMode = e.touches.length > 1 || !touchOn ? 'native' : null;
     }, { passive: true });
@@ -4859,9 +4946,17 @@
       if (end && Math.abs(end.clientY - touchY) > 10) lastSwipeEnd = performance.now();
       if (!animating) root.classList.remove('scroll-lock');
     };
+    // Ở mép "Giới thiệu chung" vuốt lên: chỉ cú vuốt mạnh (nhanh) hoặc dài mới chạy trống đồng về hành trình;
+    // vuốt nhẹ thì đứng yên ở mép (không lỡ tay quay về).
+    const STRONG_SPEED = 0.7; // px/ms
+    const strongPx = () => Math.min(170, window.innerHeight * 0.2);
     window.addEventListener('touchend', (e) => {
       touchDone(e);
-      if (touchMode === 'step' && !animating && Math.abs(touchDy) > SWIPE_MIN_PX) go(nextIndex(Math.sign(touchDy)));
+      if (touchMode === 'step' && !animating && Math.abs(touchDy) > SWIPE_MIN_PX) {
+        const dir = Math.sign(touchDy);
+        const backFromProfile = dir < 0 && window.scrollY > tops[last] - 2;
+        if (!backFromProfile || -touchDy > strongPx() || touchSpeed() > STRONG_SPEED) go(nextIndex(dir));
+      }
       touchMode = null;
     }, { passive: true });
     window.addEventListener('touchcancel', (e) => { touchDone(e); touchMode = null; }, { passive: true });
@@ -4884,19 +4979,42 @@
     let settleTimer = 0;
     let navigating = false; // đang cuộn tới một mục qua menu: không tự canh về công trình giữa đường
     let lastY = window.scrollY;
+    let lastYAt = performance.now();
+    let speedUp = 0; // px/ms, dương = trang đang cuộn lên (làm mượt qua vài sự kiện)
+    const FLING_BACK = 1.4; // px/ms: đà lướt lên từ mức này trở lên = "lướt mạnh" → chạy trống đồng về hành trình
     window.addEventListener('scroll', () => {
       clearTimeout(settleTimer);
       const y = window.scrollY;
+      const t = performance.now();
+      const dt = t - lastYAt;
+      const inst = (lastY - y) / Math.max(1, dt);
+      speedUp = dt > 120 ? inst : speedUp * 0.4 + inst * 0.6;
       const up = y < lastY;
       lastY = y;
+      lastYAt = t;
       if (animating) return;
-      // Vuốt lướt trong phần hồ sơ, đà cuộn trôi qua mép "Giới thiệu chung" vào đoạn trống đồng: không cho trống lăn dần
-      // theo tay. Khóa cuộn (dừng đà), trượt về đúng mép; lần vuốt sau mới chạy trọn trống đồng về hành trình.
-      const viaTouch = touching || performance.now() - lastSwipeEnd < 2500;
-      if (viaTouch && up && !navigating && !blocked() && y < tops[last] - 1 && y > tops[last - 1] + 2) {
-        root.classList.add('scroll-lock');
-        go(last, 320);
-        return;
+      // Cuộn lên trong phần hồ sơ tới gần mép "Giới thiệu chung" (trống đồng không bao giờ lăn dần theo tay):
+      // - đà lướt mạnh: chạy tiếp trống đồng về công trình cuối, nối liền đà đang có (không dừng khựng);
+      // - đà vừa phải sẽ trôi quá mép: giảm tốc êm và dừng đúng mép;
+      // - ngón tay đang kéo lọt qua mép: khóa cuộn, trượt về mép (nhấc tay mới mở khóa).
+      const viaTouch = touching || t - lastSwipeEnd < 2500;
+      if (viaTouch && up && !navigating && !blocked() && y > tops[last - 1] + 2) {
+        const gap = y - tops[last]; // > 0: còn trong phần hồ sơ; < 0: đã lọt vào đoạn trống đồng
+        if (!touching && speedUp >= FLING_BACK && gap < window.innerHeight * 0.6) {
+          root.classList.add('scroll-lock');
+          go(last - 1, 1500, speedUp);
+          return;
+        }
+        if (gap > 1 && !touching && speedUp > 0.05 && speedUp < FLING_BACK && speedUp * 500 > gap) {
+          root.classList.add('scroll-lock');
+          go(last, THREE.MathUtils.clamp((3 * gap) / speedUp, 140, 700), speedUp);
+          return;
+        }
+        if (gap < -1) {
+          root.classList.add('scroll-lock');
+          go(last, 260);
+          return;
+        }
       }
       settleTimer = setTimeout(() => {
         if (animating || touching || navigating || root.classList.contains('opening-on')) return;
