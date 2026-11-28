@@ -4761,6 +4761,7 @@
     let lastInner = 0;
     let nativeTarget = null; // đích của lần cuộn mượt (của trình duyệt) đang chạy trong phần hồ sơ
     window.addEventListener('wheel', (e) => {
+      if (!animating) fixTimers.forEach(clearTimeout);
       if (e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
       const dir = Math.sign(e.deltaY);
       if (!dir) return;
@@ -4806,9 +4807,17 @@
     // về công trình cuối, không kéo dần từng chút.
     const EDGE_PX = 40;
     const ownsTouch = (dir) => owns(dir) || (dir < 0 && !blocked() && window.scrollY <= tops[last] + EDGE_PX);
+    // Khung chữ cuộn được bên trong (nội dung dài): chưa biết hướng thì chưa chặn, để khung tự cuộn nếu cần.
+    const scrollBox = (target) => {
+      const box = target && target.closest ? target.closest('[data-journey] .chapter') : null;
+      return !!box && box.scrollHeight > box.clientHeight + 1;
+    };
     const onTouchMove = (e) => {
       if (touchMode === 'native') return;
       touchDy = touchY - e.touches[0].clientY;
+      // Giữa hành trình: chặn ngay từ lần di chuyển đầu (chưa đủ 6px). Safari (iPhone) để lọt lần đầu là tự cuộn trang
+      // cả lượt vuốt (thanh địa chỉ thu lại, trang nhảy rồi mới chạy hiệu ứng) → giật.
+      if (!touchMode && e.cancelable && !blocked() && window.scrollY < tops[last] - 2 && !scrollBox(touchTarget)) e.preventDefault();
       if (!touchMode && Math.abs(touchDy) > 6) {
         const dir = Math.sign(touchDy);
         touchMode = ownsTouch(dir) && !innerScroller(touchTarget, dir) ? 'step' : 'native';
@@ -4824,6 +4833,7 @@
       else window.removeEventListener('touchmove', onTouchMove, { passive: false });
     };
     window.addEventListener('touchstart', (e) => {
+      fixTimers.forEach(clearTimeout);
       touching = true;
       touchY = e.touches[0].clientY;
       touchDy = 0;
@@ -5462,6 +5472,7 @@
       }
     };
     let redraw = true; // khung vẽ bị xóa (đổi cỡ) hoặc đổi màu nền: phải vẽ lại dù cảnh đứng yên
+    let drawNow = null; // = vòng vẽ, gán sau khi tạo
     window.addEventListener('cst-theme', () => { redraw = true; });
     const resize = () => {
       redraw = true;
@@ -5500,6 +5511,8 @@
       }
       mount.rotation.y = 0; // ảnh chiếu thẳng vào màn hình, không nghiêng
       camera.updateProjectionMatrix();
+      // setSize vừa xóa trắng canvas: vẽ lại ngay, không để trống (thanh địa chỉ Safari co giãn → đổi cỡ liên tục).
+      if (drawNow) drawNow();
     };
     resize();
     window.addEventListener('resize', resize);
@@ -5561,7 +5574,7 @@
     let lastFrame = performance.now();
     let lastDraw = 0;
     const IDLE_DRAW_MS = 66;
-    renderer.setAnimationLoop(() => {
+    drawNow = () => {
       const now = performance.now();
       const dt = Math.min(0.1, (now - lastFrame) / 1000);
       lastFrame = now;
@@ -5695,7 +5708,8 @@
       }
 
       renderer.render(scene, camera);
-    });
+    };
+    renderer.setAnimationLoop(drawNow);
   }
 
   // Báo cho màn mở đầu (trống đồng) biết trang đã dựng xong: ảnh 3D tải hết, khung hình đầu đã vẽ.
