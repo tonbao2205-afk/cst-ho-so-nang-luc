@@ -4516,6 +4516,10 @@
   // Máy tính: trống quay chậm theo chiều kim đồng hồ (trái → phải ở mép trên), cùng một đồng hồ cho hành trình và bảng ảnh.
   const drumSpin = () => -(performance.now() / 1000) * 0.06;
   function goldDrumMaterial() {
+    // Máy yếu (chất lượng 3D mức 2): vật liệu Lambert rẻ hơn nhiều (không tính kim loại/phản chiếu môi trường).
+    if (quality3d >= 2) {
+      return new THREE.MeshLambertMaterial({ color: COLORS.drum, fog: false, emissive: 0x8a5a1c, emissiveIntensity: 0.9 });
+    }
     return new THREE.MeshStandardMaterial({
       color: COLORS.drum, metalness: 0.45, roughness: 0.55, fog: false,
       emissive: 0x8a5a1c, emissiveIntensity: 0.9
@@ -4533,8 +4537,14 @@
   const CARD_WIDTH = 5.4;
   const CARD_HEIGHT = 3.9;
   const SMOOTHING = 7; // tốc độ cảnh 3D đuổi theo vị trí cuộn (1/giây)
-  // Điện thoại: cảnh 3D phủ cả màn hình, vẽ ở 1,5x (thay vì 2x) đỡ gần một nửa số điểm ảnh → chuyển cảnh mượt hơn.
-  const MAX_PIXEL_RATIO = window.matchMedia('(max-width: 760px)').matches ? 1.5 : 2;
+  // Chất lượng 3D tự hạ theo máy (đo khung hình lúc đang chuyển cảnh, xem watchFps trong start()):
+  // 0 = đầy đủ; 1 = giảm độ nét; 2 = giảm độ nét thêm + mặt trống dùng vật liệu đơn giản.
+  // Điện thoại: cảnh 3D phủ cả màn hình nên mức đầy đủ cũng chỉ vẽ 1,5x (thay vì 2x).
+  const RATIO_STEPS = window.matchMedia('(max-width: 760px)').matches ? [1.5, 1.15, 0.9] : [2, 1.5, 1];
+  let quality3d = 0;
+  // Thử nhanh một mức: thêm ?q3d=1 hoặc ?q3d=2 vào địa chỉ trang.
+  try { quality3d = Math.min(2, Math.max(0, parseInt(new URLSearchParams(location.search).get('q3d'), 10) || 0)); } catch {}
+  const pixelRatio3d = () => Math.min(window.devicePixelRatio || 1, RATIO_STEPS[quality3d]);
 
   const stage = document.querySelector('[data-journey-stage]');
   const section = document.querySelector('[data-journey]');
@@ -5033,7 +5043,7 @@
 
     const init = () => {
       renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
+      renderer.setPixelRatio(pixelRatio3d());
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.05;
@@ -5346,7 +5356,7 @@
     // Hiện khung 3D trước để đo được kích thước canvas.
     document.documentElement.classList.add('has-3d');
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
+    renderer.setPixelRatio(pixelRatio3d());
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
@@ -5574,7 +5584,34 @@
     let lastFrame = performance.now();
     let lastDraw = 0;
     const IDLE_DRAW_MS = 66;
-    drawNow = () => {
+    // Máy không theo kịp (trung bình > 24ms/khung trong lúc chuyển cảnh, tức dưới ~42 khung/giây): hạ một mức chất lượng.
+    const fps = { n: 0, sum: 0, waitUntil: performance.now() + 4000 };
+    const watchFps = (dt, now) => {
+      if (quality3d >= 2 || now < fps.waitUntil || document.hidden || document.documentElement.classList.contains('opening-on')) {
+        fps.n = 0; fps.sum = 0;
+        return;
+      }
+      fps.n += 1;
+      fps.sum += dt;
+      if (fps.n < 40) return;
+      const avg = fps.sum / fps.n;
+      fps.n = 0; fps.sum = 0;
+      if (avg <= 0.024) return;
+      quality3d += 1;
+      fps.waitUntil = now + 1500;
+      document.documentElement.dataset.q3d = String(quality3d); // để kiểm tra / gỡ lỗi
+      renderer.setPixelRatio(pixelRatio3d());
+      if (quality3d >= 2) {
+        [drum, cover].forEach((mesh) => {
+          const old = mesh.material;
+          mesh.material = goldDrumMaterial();
+          if (old.map) setDrumTexture(mesh, old.map);
+          old.dispose();
+        });
+      }
+      resize();
+    };
+    drawNow = (loopTime) => {
       const now = performance.now();
       const dt = Math.min(0.1, (now - lastFrame) / 1000);
       lastFrame = now;
@@ -5593,6 +5630,7 @@
       }
       redraw = false;
       lastDraw = now;
+      if (loopTime !== undefined && progress !== target) watchFps(dt, now);
       const lag = THREE.MathUtils.clamp(target - progress, -1, 1);
       // Chuyển cảnh đầu trang → công trình 1: bám thẳng vị trí cuộn (cùng giá trị với chữ, xem --jt trong setupStepper).
       // Mặt trống đồng lớn lăn từ phải sang trái: nửa đầu che dần phần mở đầu, ở giữa che kín màn hình thì đổi cảnh

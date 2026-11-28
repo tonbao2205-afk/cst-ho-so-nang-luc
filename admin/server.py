@@ -157,8 +157,12 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path.startswith("/admin") or self.path.startswith("/api/"):
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Frame-Options", "SAMEORIGIN")
-        elif self.path.split("?")[0].endswith((".html", "/")):
+        elif self.path.split("?")[0].endswith((".html", "/", ".zip")):
             self.send_header("Cache-Control", "no-cache")
+        elif self.path.startswith(("/img/", "/giay-to/")):
+            # Ảnh/PDF: tệp tải lên qua admin luôn mang tên mới (không ghi đè) → trình duyệt giữ 1 ngày, mở lại trang
+            # không tải lại. Hết hạn thì hỏi lại bằng Last-Modified (304 nếu chưa đổi).
+            self.send_header("Cache-Control", "public, max-age=86400")
         super().end_headers()
 
     # ----- tĩnh -----
