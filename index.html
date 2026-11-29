@@ -4914,6 +4914,9 @@
       // Giữa hành trình: chặn ngay từ lần di chuyển đầu (chưa đủ 6px). Safari (iPhone) để lọt lần đầu là tự cuộn trang
       // cả lượt vuốt (thanh địa chỉ thu lại, trang nhảy rồi mới chạy hiệu ứng) → giật.
       if (!touchMode && e.cancelable && !blocked() && window.scrollY < tops[last] - 2 && !scrollBox(touchTarget)) e.preventDefault();
+      // Ở mép "Giới thiệu chung" mà lần di chuyển đầu đã là vuốt lên: chặn ngay. Để lọt thì iPhone tự cuộn cả lượt vuốt,
+      // trống đồng lăn dở theo ngón tay và giành giật với script (trống chớp hiện/mất).
+      if (!touchMode && e.cancelable && touchDy < 0 && !blocked() && window.scrollY >= tops[last] - 2) e.preventDefault();
       if (!touchMode && Math.abs(touchDy) > 6) {
         const dir = Math.sign(touchDy);
         touchMode = ownsTouch(dir) && !innerScroller(touchTarget, dir) ? 'step' : 'native';
@@ -4956,6 +4959,17 @@
         const dir = Math.sign(touchDy);
         const backFromProfile = dir < 0 && window.scrollY > tops[last] - 2;
         if (!backFromProfile || -touchDy > strongPx() || touchSpeed() > STRONG_SPEED) go(nextIndex(dir));
+        else if (window.scrollY > tops[last] + 2) go(last, 300); // lệch mép vài chục px: trượt êm về đúng mép
+      } else if (touchMode === 'native' && !animating && !navigating && !blocked()) {
+        // Kéo tay từ sâu trong hồ sơ lọt qua mép vào đoạn trống đồng (lúc kéo không giành lại với ngón tay):
+        // nhấc tay thì kéo xa / nhanh → chạy trọn trống đồng về hành trình, còn lại → trượt về mép.
+        const y = window.scrollY;
+        const end = e.changedTouches && e.changedTouches[0];
+        if (y < tops[last] - 1 && y > tops[last - 1] + 2 && end && end.clientY > touchY) {
+          root.classList.add('scroll-lock');
+          if (tops[last] - y > strongPx() * 0.5 || touchSpeed() > STRONG_SPEED) go(last - 1, 1500, touchSpeed());
+          else go(last, 260);
+        }
       }
       touchMode = null;
     }, { passive: true });
@@ -5012,7 +5026,9 @@
         }
         if (gap < -1) {
           root.classList.add('scroll-lock');
-          go(last, 260);
+          // Ngón tay còn trên màn hình: chỉ khóa, không kéo ngược (iPhone vẫn cuộn theo tay → giành giật, trống chớp).
+          // Nhấc tay thì touchend quyết định về mép hay chạy trống đồng.
+          if (!touching) go(last, 260);
           return;
         }
       }
