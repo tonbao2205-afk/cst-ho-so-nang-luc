@@ -4906,35 +4906,93 @@
       const first = touchTrail.find((p) => lastP.t - p.t <= 100) || lastP;
       return lastP.t > first.t ? Math.abs(lastP.y - first.y) / (lastP.t - first.t) : 0;
     };
+    // Vận tốc ngón tay có dấu (px/ms, dương = trang cuộn xuống), đo trên ~100ms cuối.
+    const touchVel = () => {
+      const lastP = touchTrail[touchTrail.length - 1];
+      if (!lastP) return 0;
+      const first = touchTrail.find((p) => lastP.t - p.t <= 100) || lastP;
+      return lastP.t > first.t ? (first.y - lastP.y) / (lastP.t - first.t) : 0;
+    };
+    // Ở mép "Giới thiệu chung": cú vuốt bị giữ ngay từ lần di chuyển đầu (held) mà hóa ra là cuộn xuống đọc hồ sơ
+    // thì script tự cuộn theo ngón tay rồi trôi theo đà (trình duyệt không tự cuộn lại được trong lượt vuốt đã chặn).
+    // Không bao giờ cuộn lọt lên trên mép.
+    let held = false;
+    let touchStartScroll = 0; // vị trí trang lúc đặt ngón tay
+    const hScroller = (target) => {
+      for (let el = target; el && el !== document.body && el.nodeType === 1; el = el.parentElement) {
+        if (el.scrollWidth > el.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowX)) return true;
+      }
+      return false;
+    };
+    let touchPrevY = 0;
+    let glideFrame = 0;
+    const scrollKeepEdge = (dy) => {
+      window.scrollTo({ top: Math.max(tops[last], window.scrollY + dy), behavior: 'instant' });
+    };
+    const glide = (v) => {
+      cancelAnimationFrame(glideFrame);
+      let prev = performance.now();
+      let pos = window.scrollY;
+      const step = (now) => {
+        // Chạm mới, có hiệu ứng chạy, hoặc trang bị cuộn đi nơi khác (menu, liên kết…) → thôi trôi.
+        if (touching || animating || navigating || Math.abs(window.scrollY - pos) > 3) return;
+        const dt = Math.min(32, now - prev);
+        prev = now;
+        pos = Math.max(tops[last], pos + v * dt);
+        window.scrollTo({ top: pos, behavior: 'instant' });
+        v *= 0.998 ** dt;
+        if (Math.abs(v) > 0.02 && !(v < 0 && window.scrollY <= tops[last] + 0.5)) glideFrame = requestAnimationFrame(step);
+      };
+      glideFrame = requestAnimationFrame(step);
+    };
     const onTouchMove = (e) => {
-      touchTrail.push({ t: performance.now(), y: e.touches[0].clientY });
+      const cy = e.touches[0].clientY;
+      touchTrail.push({ t: performance.now(), y: cy });
       if (touchTrail.length > 12) touchTrail.shift();
-      if (touchMode === 'native') return;
-      touchDy = touchY - e.touches[0].clientY;
+      if (touchMode === 'native') {
+        if (held) {
+          if (e.cancelable) e.preventDefault();
+          scrollKeepEdge(touchPrevY - cy);
+        }
+        touchPrevY = cy;
+        return;
+      }
+      touchPrevY = cy;
+      touchDy = touchY - cy;
       // Giữa hành trình: chặn ngay từ lần di chuyển đầu (chưa đủ 6px). Safari (iPhone) để lọt lần đầu là tự cuộn trang
       // cả lượt vuốt (thanh địa chỉ thu lại, trang nhảy rồi mới chạy hiệu ứng) → giật.
       if (!touchMode && e.cancelable && !blocked() && window.scrollY < tops[last] - 2 && !scrollBox(touchTarget)) e.preventDefault();
-      // Ở mép "Giới thiệu chung" mà lần di chuyển đầu đã là vuốt lên: chặn ngay. Để lọt thì iPhone tự cuộn cả lượt vuốt,
-      // trống đồng lăn dở theo ngón tay và giành giật với script (trống chớp hiện/mất).
-      if (!touchMode && e.cancelable && touchDy < 0 && !blocked() && window.scrollY >= tops[last] - 2) e.preventDefault();
+      // Ở mép "Giới thiệu chung": giữ cả lượt vuốt ngay từ lần di chuyển đầu, theo hướng nào cũng vậy (lần đầu iPhone
+      // có thể chỉ đổi lực ấn hoặc rung tay ngược chiều). Để lọt thì iPhone tự cuộn cả lượt: trống đồng lăn dở theo ngón
+      // tay rồi kẹt giữa chừng. Cuộn xuống đọc hồ sơ thì script tự cuộn theo tay (nhánh held + 'native').
+      // Trừ khung cuộn ngang (bảng…): để trình duyệt tự cuộn.
+      if (!touchMode && !held && touchTrail.length === 1 && e.cancelable && !blocked() && window.scrollY >= tops[last] - 2 && !hScroller(touchTarget)) {
+        held = true;
+      }
+      if (held && e.cancelable) e.preventDefault();
       if (!touchMode && Math.abs(touchDy) > 6) {
         const dir = Math.sign(touchDy);
         touchMode = ownsTouch(dir) && !innerScroller(touchTarget, dir) ? 'step' : 'native';
+        if (touchMode === 'native' && held) scrollKeepEdge(touchDy); // bù đoạn đã giữ
       }
       if (touchMode === 'step' && e.cancelable) e.preventDefault();
     };
     let touchOn = false;
     const syncTouch = () => {
       const want = window.scrollY <= tops[last] + EDGE_PX;
-      if (want === touchOn) return;
+      if (want === touchOn || (!want && touching)) return; // đang chạm: giữ nguyên tới khi nhấc tay
       touchOn = want;
       if (want) window.addEventListener('touchmove', onTouchMove, { passive: false });
       else window.removeEventListener('touchmove', onTouchMove, { passive: false });
     };
     window.addEventListener('touchstart', (e) => {
       fixTimers.forEach(clearTimeout);
+      cancelAnimationFrame(glideFrame);
       touching = true;
+      held = false;
       touchY = e.touches[0].clientY;
+      touchStartScroll = window.scrollY;
+      touchPrevY = touchY;
       touchDy = 0;
       touchTrail = [];
       touchTarget = e.target;
@@ -4948,32 +5006,43 @@
       const end = e.changedTouches && e.changedTouches[0];
       if (end && Math.abs(end.clientY - touchY) > 10) lastSwipeEnd = performance.now();
       if (!animating) root.classList.remove('scroll-lock');
+      syncTouch();
     };
     // Ở mép "Giới thiệu chung" vuốt lên: chỉ cú vuốt mạnh (nhanh) hoặc dài mới chạy trống đồng về hành trình;
     // vuốt nhẹ thì đứng yên ở mép (không lỡ tay quay về).
     const STRONG_SPEED = 0.7; // px/ms
     const strongPx = () => Math.min(170, window.innerHeight * 0.2);
+    // Nhấc tay mà trang còn nằm giữa đoạn trống đồng (công trình cuối ↔ hồ sơ), không có gì đang chạy: không bao giờ
+    // để kẹt. Kéo lên xa / nhanh → chạy trọn trống đồng về công trình cuối; còn lại → về mép "Giới thiệu chung".
+    const resolveExit = (upIntent) => {
+      if (animating || touching || navigating || blocked()) return;
+      const y = window.scrollY;
+      if (y <= tops[last - 1] + 2 || y >= tops[last] - 2) return;
+      root.classList.add('scroll-lock');
+      const v = Math.max(0, -touchVel());
+      if (upIntent && (tops[last] - y > strongPx() * 0.5 || v > STRONG_SPEED)) go(last - 1, 1500, v);
+      else go(last, 260);
+    };
     window.addEventListener('touchend', (e) => {
       touchDone(e);
+      const end = e.changedTouches && e.changedTouches[0];
+      const upIntent = !!end && end.clientY > touchY + 2; // ngón tay đi xuống = trang cuộn lên
       if (touchMode === 'step' && !animating && Math.abs(touchDy) > SWIPE_MIN_PX) {
         const dir = Math.sign(touchDy);
-        const backFromProfile = dir < 0 && window.scrollY > tops[last] - 2;
+        // Tính theo chỗ đặt tay (lỡ trang có lọt vài chục px vào đoạn trống đồng thì vẫn là vuốt từ mép).
+        const backFromProfile = dir < 0 && Math.max(window.scrollY, touchStartScroll) > tops[last] - 2;
         if (!backFromProfile || -touchDy > strongPx() || touchSpeed() > STRONG_SPEED) go(nextIndex(dir));
         else if (window.scrollY > tops[last] + 2) go(last, 300); // lệch mép vài chục px: trượt êm về đúng mép
-      } else if (touchMode === 'native' && !animating && !navigating && !blocked()) {
-        // Kéo tay từ sâu trong hồ sơ lọt qua mép vào đoạn trống đồng (lúc kéo không giành lại với ngón tay):
-        // nhấc tay thì kéo xa / nhanh → chạy trọn trống đồng về hành trình, còn lại → trượt về mép.
-        const y = window.scrollY;
-        const end = e.changedTouches && e.changedTouches[0];
-        if (y < tops[last] - 1 && y > tops[last - 1] + 2 && end && end.clientY > touchY) {
-          root.classList.add('scroll-lock');
-          if (tops[last] - y > strongPx() * 0.5 || touchSpeed() > STRONG_SPEED) go(last - 1, 1500, touchSpeed());
-          else go(last, 260);
-        }
+      } else if (touchMode === 'native' && held && !animating) {
+        glide(touchVel()); // cuộn xuống đọc hồ sơ từ mép: trôi tiếp theo đà
+      } else if (touchMode === 'step' && !animating && window.scrollY > tops[last] + 2) {
+        go(last, 300);
       }
+      resolveExit(upIntent);
       touchMode = null;
+      held = false;
     }, { passive: true });
-    window.addEventListener('touchcancel', (e) => { touchDone(e); touchMode = null; }, { passive: true });
+    window.addEventListener('touchcancel', (e) => { touchDone(e); touchMode = null; held = false; resolveExit(false); }, { passive: true });
     // Có click thì cú chạm vừa rồi là bấm, không phải vuốt (chạm hơi trượt tay vẫn ra click).
     document.addEventListener('click', () => { lastSwipeEnd = 0; }, true);
 
@@ -5076,7 +5145,8 @@
       const link = e.target.closest && e.target.closest('a[href^="#"]:not([href^="#ct-"])');
       if (!link || link.getAttribute('href').length < 2) return;
       const target = document.getElementById(decodeURIComponent(link.getAttribute('href').slice(1)));
-      if (!target || section.contains(target)) return;
+      // "#hanh-trinh" (logo, menu) chính là đầu hành trình: cũng đi thẳng, không bị tự canh kéo về công trình giữa đường.
+      if (!target || (target !== section && section.contains(target))) return;
       e.preventDefault();
       cancelAnimationFrame(frame);
       animating = false;
