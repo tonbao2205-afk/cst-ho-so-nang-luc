@@ -410,12 +410,12 @@
     font-family: var(--f-display);
   }
 
-  /* Gợi ý cuộn ở màn mở đầu: một đường ngang dài bằng chữ "di tích" của tiêu đề (--hint-w do script cuối trang đo),
-     cuối đường bẻ lên một đoạn ngắn có đầu nhọn chỉ lên. Khối cao đúng bằng hai dòng chữ gợi ý cũ (bố cục không đổi). */
+  /* Gợi ý cuộn ở màn mở đầu: một nét gấp chữ V ngược (mái nhà) màu vàng đồng, chỉ lên, rộng bằng chữ "di tích"
+     của tiêu đề (--hint-w do script cuối trang đo). Khối cao đúng bằng hai dòng chữ gợi ý cũ (bố cục không đổi). */
   .scroll-hint {
     display: flex;
     align-items: flex-end;
-    color: var(--giay-2);
+    color: var(--thep-sang);
     height: 66px;
     margin: 0;
     padding-bottom: 2px;
@@ -3381,7 +3381,7 @@
           <p><span data-auto="nam-gan">Gần 20 năm</span> tu bổ, tôn tạo và phục hồi đình, chùa, đền và di tích lịch sử trên cả nước.</p>
           <div class="facts"><span><b data-founded>2007</b>Năm thành lập</span><span><b data-auto="so-cong-trinh">40</b>Công trình thi
               công</span><span><b data-auto="so-di-tich">35</b>Công trình di tích</span></div>
-          <div class="scroll-hint" role="img" aria-label="Cuộn để xem từng công trình"><svg fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="0" y1="100%" x2="100%" y2="100%"/><line x1="100%" y1="100%" x2="100%" y2="1"/><svg x="100%" overflow="visible"><path d="M-4.5 5.5 0 1l4.5 4.5"/></svg></svg></div>
+          <div class="scroll-hint" role="img" aria-label="Cuộn để xem từng công trình"><svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="1" y1="100%" x2="50%" y2="1"/><line x1="50%" y1="1" x2="100%" y2="100%"/></svg></div>
         </div>
       </div>
     </div>
