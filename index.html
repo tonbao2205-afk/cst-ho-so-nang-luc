@@ -1446,7 +1446,9 @@
       font-size: .78rem;
     }
 
+    /* Rộng bằng màn hình trừ hai lề (không theo khối .intro tối đa 640px) để nét gợi ý nằm đúng giữa màn hình. */
     html.has-3d .intro .scroll-hint {
+      width: calc(100vw - var(--gutter-l) - var(--gutter-r));
       height: 41px;
       justify-content: center;
     }
@@ -6961,12 +6963,14 @@
     const hint = document.querySelector('.scroll-hint');
     if (!word || !hint) return;
     const fit = () => {
+      if (!hint.offsetWidth) return; // chưa hiển thị (cảnh 3D chưa bật): đo lúc này sẽ sai
       const w = word.offsetWidth;
       if (w > 0) hint.style.setProperty('--hint-w', `${w}px`);
       const right = Math.max(0, ...facts.map((el) => el.offsetLeft + el.offsetWidth));
       if (right > hint.offsetLeft) hint.style.setProperty('--hint-w-wide', `${right - hint.offsetLeft}px`);
     };
     fit();
+    new ResizeObserver(fit).observe(hint); // đo lại ngay khi gợi ý hiện ra hoặc khối chữ đổi bề ngang
     window.addEventListener('resize', fit);
     window.addEventListener('load', fit);
     document.fonts?.ready?.then(fit);
