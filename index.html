@@ -410,10 +410,36 @@
     font-family: var(--f-display);
   }
 
+  /* Gợi ý cuộn ở màn mở đầu: một mũi tên dài chỉ xuống, cao đúng bằng hai dòng chữ gợi ý cũ (bố cục không đổi). */
   .scroll-hint {
-    font-size: var(--step--1);
-    color: var(--thep-sang);
-    letter-spacing: 0.08em;
+    color: var(--giay-2);
+    height: 66px;
+    margin: 0;
+  }
+
+  .scroll-hint svg {
+    display: block;
+    width: 12px;
+    height: 100%;
+    animation: scroll-hint-blink 5s ease-in-out infinite;
+  }
+
+  @keyframes scroll-hint-blink {
+    0%, 16%, 100% {
+      opacity: 1;
+      transform: none;
+    }
+
+    6% {
+      opacity: .12;
+      transform: translateY(5px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .scroll-hint svg {
+      animation: none;
+    }
   }
 
   html:not(.has-3d) .scroll-hint {
@@ -1413,7 +1439,7 @@
     }
 
     html.has-3d .intro .scroll-hint {
-      font-size: .78rem;
+      height: 41px;
     }
 
     /* Chừa chiều cao thanh đầu trang khi đang ở đầu trang (≈62px) để chữ không lọt khỏi màn hình. */
@@ -3345,7 +3371,7 @@
           <p><span data-auto="nam-gan">Gần 20 năm</span> tu bổ, tôn tạo và phục hồi đình, chùa, đền và di tích lịch sử trên cả nước.</p>
           <div class="facts"><span><b data-founded>2007</b>Năm thành lập</span><span><b data-auto="so-cong-trinh">40</b>Công trình thi
               công</span><span><b data-auto="so-di-tich">35</b>Công trình di tích</span></div>
-          <p class="scroll-hint">Lăn chuột hoặc vuốt để xem từng công trình ↓</p>
+          <div class="scroll-hint" role="img" aria-label="Cuộn xuống để xem từng công trình"><svg viewBox="0 0 12 66" preserveAspectRatio="xMidYMax slice" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 1v63M1.5 59.5 6 64l4.5-4.5"/></svg></div>
         </div>
       </div>
     </div>
