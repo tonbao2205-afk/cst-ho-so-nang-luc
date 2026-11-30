@@ -410,8 +410,9 @@
     font-family: var(--f-display);
   }
 
-  /* Gợi ý cuộn ở màn mở đầu: một nét gấp chữ V ngược (mái nhà) màu vàng đồng, chỉ lên, rộng bằng chữ "di tích"
-     của tiêu đề (--hint-w do script cuối trang đo). Khối cao đúng bằng hai dòng chữ gợi ý cũ (bố cục không đổi). */
+  /* Gợi ý cuộn ở màn mở đầu: một nét gấp chữ V ngược (mái nhà) màu vàng đồng, chỉ lên. Máy tính: kéo dài từ mép trái
+     tới hết chữ "Công trình di tích" của hàng số liệu (--hint-w-wide); điện thoại: rộng bằng chữ "di tích" của tiêu đề
+     (--hint-w), nằm giữa. Hai số do script cuối trang đo. Khối cao đúng bằng hai dòng chữ gợi ý cũ (bố cục không đổi). */
   .scroll-hint {
     display: flex;
     align-items: flex-end;
@@ -425,7 +426,8 @@
     display: block;
     flex: none;
     overflow: visible;
-    width: var(--hint-w, 7.5em);
+    width: var(--hint-w-wide, 24em);
+    max-width: 100%;
     height: 28px;
     animation: scroll-hint-blink 5s ease-in-out infinite;
   }
@@ -1446,9 +1448,11 @@
 
     html.has-3d .intro .scroll-hint {
       height: 41px;
+      justify-content: center;
     }
 
     html.has-3d .intro .scroll-hint > svg {
+      width: var(--hint-w, 7.5em);
       height: 22px;
     }
 
@@ -6949,14 +6953,18 @@
     sync();
   })();
 
-  // Mũi tên gợi ý ở màn mở đầu dài đúng bằng chữ "di tích" của tiêu đề (đo lại khi đổi cỡ màn hình / nạp xong phông).
+  // Nét gợi ý ở màn mở đầu: máy tính dài tới hết chữ "Công trình di tích" của hàng số liệu, điện thoại dài bằng chữ
+  // "di tích" của tiêu đề (đo lại khi đổi cỡ màn hình / nạp xong phông; CSS chọn số nào dùng).
   (() => {
     const word = document.querySelector('.intro h1 em');
+    const facts = [...document.querySelectorAll('.intro .facts > span')];
     const hint = document.querySelector('.scroll-hint');
     if (!word || !hint) return;
     const fit = () => {
       const w = word.offsetWidth;
       if (w > 0) hint.style.setProperty('--hint-w', `${w}px`);
+      const right = Math.max(0, ...facts.map((el) => el.offsetLeft + el.offsetWidth));
+      if (right > hint.offsetLeft) hint.style.setProperty('--hint-w-wide', `${right - hint.offsetLeft}px`);
     };
     fit();
     window.addEventListener('resize', fit);
