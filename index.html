@@ -4,9 +4,24 @@
 <script>
   // Chiều cao màn hình đang thấy thật sự (px). Đơn vị vh/dvh tính khác nhau giữa các trình duyệt điện thoại
   // và trình giả lập, nên dùng số đo trực tiếp để mỗi công trình vừa khít một màn hình.
+  // Đang đọc phần hồ sơ mà thanh địa chỉ thu/giãn (chỉ đổi chiều cao): giữ số cũ. Đổi ngay thì cả đoạn hành trình phía
+  // trên co giãn theo (7 màn hình), trang nhảy hàng trăm px, lọt vào đoạn trống đồng. Số mới áp dụng khi quay về hành
+  // trình (__cstSetAppH) hoặc khi xoay máy / đổi bề ngang.
   (() => {
-    const set = () => document.documentElement.style.setProperty('--app-h', `${window.innerHeight}px`);
-    set();
+    let width = 0;
+    let height = 0;
+    const set = (force) => {
+      if (force !== true && width === window.innerWidth && window.__cstHoldAppH && window.__cstHoldAppH()) {
+        window.__cstAppHPending = height !== window.innerHeight; // thu rồi giãn lại như cũ: hết chờ
+        return;
+      }
+      width = window.innerWidth;
+      height = window.innerHeight;
+      window.__cstAppHPending = false;
+      document.documentElement.style.setProperty('--app-h', `${window.innerHeight}px`);
+    };
+    set(true);
+    window.__cstSetAppH = () => set(true);
     window.addEventListener('resize', set);
     window.visualViewport?.addEventListener('resize', set);
   })();
@@ -4747,12 +4762,26 @@
     // (cuối đoạn trống đồng lăn), nằm 0,45 màn hình sau mép trên của bước đó.
     const measure = () => {
       tops = steps.map((el) => el.getBoundingClientRect().top + window.scrollY);
-      tops[last] += 0.45 * window.innerHeight;
+      // Theo chiều cao bố cục (--app-h; có thể đang giữ số cũ khi thanh địa chỉ thu/giãn), không theo innerHeight.
+      tops[last] += 0.45 * (parseFloat(root.style.getPropertyValue('--app-h')) || window.innerHeight);
     };
     measure();
+    // Cách mép "Giới thiệu chung" dưới 2px (do làm tròn khi bù) → đặt đúng mép, không lọt 1px vào đoạn trống đồng
+    // (lộ vạch đỏ sẫm ngang màn hình).
+    const edgeSnap = (top) => (Math.abs(top - tops[last]) < 2 ? Math.ceil(tops[last]) : top);
     // Chiều cao màn hình đổi (thanh địa chỉ điện thoại hiện/ẩn, xoay máy): đo lại và giữ đúng công trình đang xem.
     new ResizeObserver(() => {
+      const yBefore = window.scrollY;
+      const edgeBefore = tops[last];
+      const inProfile = !animating && yBefore > tops[last - 1] + 2;
       measure();
+      // Đang ở hồ sơ / đoạn trống đồng mà phần phía trên đổi cao (svh, @media theo chiều cao, xoay máy…): bù đúng phần
+      // lệch để nội dung đang xem đứng yên. Chỉ khi trình duyệt không tự neo cuộn (WebKit/iPhone); Chrome đã tự bù.
+      if (inProfile && Math.abs(tops[last] - edgeBefore) > 0.5 && getComputedStyle(root).overflowAnchor !== 'auto') {
+        window.scrollTo({ top: edgeSnap(yBefore + tops[last] - edgeBefore), behavior: 'instant' });
+        measure();
+        return;
+      }
       const y = window.scrollY;
       if (animating || active <= 0 || active >= last || y <= tops[0] || y >= tops[last]) return;
       if (Math.abs(tops[active] - y) > 2) window.scrollTo({ top: tops[active], behavior: 'instant' });
@@ -4789,6 +4818,31 @@
     let animating = false;
     let frame = 0;
     let fixTimers = [];
+
+    // Thanh địa chỉ điện thoại thu/giãn lúc đang ở phần hồ sơ: giữ chiều cao cũ (script đầu trang), không để cả đoạn
+    // hành trình co giãn làm trang nhảy vào đoạn trống đồng.
+    // Giữ cả lúc đang tự trượt về mép và khi đang ở đoạn trống đồng (chưa quyết về mép hay về hành trình).
+    // Đang chạy qua đoạn trống đồng (về mép, hoặc từ hồ sơ về hành trình): giữ tới khi dừng (trống không nhảy cóc).
+    let holdRun = false;
+    window.__cstHoldAppH = () => (animating ? holdRun : window.scrollY > tops[last - 1] + 2);
+    // Nhận chiều cao mới đang chờ, giữ nguyên chỗ đang xem (cùng nội dung hồ sơ / cùng vị trí trong hành trình).
+    const applyAppH = () => {
+      if (!window.__cstAppHPending) return;
+      measure();
+      const y = window.scrollY;
+      const edgeOld = tops[last];
+      const f = position();
+      window.__cstSetAppH();
+      measure();
+      let top;
+      if (y >= edgeOld - 2) top = edgeSnap(tops[last] + (y - edgeOld));
+      else if (y <= tops[0]) return; // trên đầu hành trình: bố cục phía trên không đổi
+      else {
+        const i = Math.min(last - 1, Math.floor(f));
+        top = tops[i] + (f - i) * (tops[i + 1] - tops[i]);
+      }
+      window.scrollTo({ top, behavior: 'instant' });
+    };
     // Sau khi dừng: đo lại và canh đúng mép bước (thanh địa chỉ Safari thu/giãn làm các bước đổi cao giữa chừng).
     const snapTo = (index) => {
       measure();
@@ -4802,6 +4856,7 @@
     // (không dừng lại rồi mới tăng tốc → không khựng); không có thì nhanh dần rồi chậm dần như thường.
     const go = (index, ms, v0) => {
       index = THREE.MathUtils.clamp(index, 0, last);
+      if (index < last) applyAppH(); // rời phần hồ sơ về hành trình: lúc này mới nhận chiều cao màn hình mới
       measure();
       const from = window.scrollY;
       cancelAnimationFrame(frame);
@@ -4809,6 +4864,7 @@
       if (Math.abs(tops[index] - from) < 1) { animating = false; return; }
       // Đoạn công trình cuối ↔ phần hồ sơ dài hơn (trống lăn một lượt) nên chạy chậm hơn chút.
       const crossing = index === last || from > tops[last - 1] + 2;
+      holdRun = crossing;
       const duration = ms || (crossing ? 1500 : narrowQuery.matches ? 760 : 980);
       let startAt = performance.now();
       let firstTick = true;
@@ -4826,6 +4882,7 @@
         window.scrollTo({ top: from + (tops[index] - from) * curve(k), behavior: 'instant' });
         if (k < 1) { frame = requestAnimationFrame(tick); return; }
         animating = false;
+        if (index < last) applyAppH(); // tới công trình: nhận chiều cao đã chờ trong lúc chạy qua trống đồng
         if (!touching) root.classList.remove('scroll-lock'); // ngón tay còn đặt trên màn hình: mở khóa lúc nhấc tay
         snapTo(index);
         // Thanh địa chỉ còn đang co giãn sau khi dừng: canh lại thêm vài lần.
@@ -4985,11 +5042,29 @@
       if (want) window.addEventListener('touchmove', onTouchMove, { passive: false });
       else window.removeEventListener('touchmove', onTouchMove, { passive: false });
     };
+    // Vận tốc ngón tay lúc nhấc tay (px/ms, dương = trang cuộn lên) của lượt vuốt để trình duyệt tự cuộn: đà iOS bắt đầu
+    // từ đúng tốc độ này rồi giảm dần, nên dùng để nhận "lướt mạnh" chắc hơn đo qua sự kiện cuộn.
+    let releaseUp = 0;
+    let releaseAt = 0;
+    // Vết ngón tay ghi riêng (thụ động, luôn bật): sâu trong hồ sơ trình nghe chặn vuốt ở trên được gỡ ra.
+    let relTrail = [];
+    window.addEventListener('touchmove', (e) => {
+      relTrail.push({ t: performance.now(), y: e.touches[0].clientY });
+      if (relTrail.length > 12) relTrail.shift();
+    }, { passive: true });
+    const releaseVelUp = () => {
+      const lastP = relTrail[relTrail.length - 1];
+      if (!lastP) return 0;
+      const first = relTrail.find((p) => lastP.t - p.t <= 100) || lastP;
+      return lastP.t > first.t ? Math.max(0, (lastP.y - first.y) / (lastP.t - first.t)) : 0;
+    };
     window.addEventListener('touchstart', (e) => {
       fixTimers.forEach(clearTimeout);
       cancelAnimationFrame(glideFrame);
       touching = true;
       held = false;
+      releaseUp = 0;
+      relTrail = [];
       touchY = e.touches[0].clientY;
       touchStartScroll = window.scrollY;
       touchPrevY = touchY;
@@ -5039,6 +5114,8 @@
         go(last, 300);
       }
       resolveExit(upIntent);
+      releaseUp = touchMode === 'native' && !held ? releaseVelUp() : 0;
+      releaseAt = performance.now();
       touchMode = null;
       held = false;
     }, { passive: true });
@@ -5062,20 +5139,20 @@
     let settleTimer = 0;
     let navigating = false; // đang cuộn tới một mục qua menu: không tự canh về công trình giữa đường
     let lastY = window.scrollY;
-    let lastYAt = performance.now();
-    let speedUp = 0; // px/ms, dương = trang đang cuộn lên (làm mượt qua vài sự kiện)
+    let speedUp = 0; // px/ms, dương = trang đang cuộn lên
+    // Đo đà trên ≥24ms gần nhất (không theo từng cặp sự kiện: hai sự kiện sát nhau vài ms làm số vọt lên → tưởng lướt mạnh).
+    let samples = [];
     const FLING_BACK = 1.4; // px/ms: đà lướt lên từ mức này trở lên = "lướt mạnh" → chạy trống đồng về hành trình
     window.addEventListener('scroll', () => {
       clearTimeout(settleTimer);
       const y = window.scrollY;
       const t = performance.now();
-      const dt = t - lastYAt;
-      const inst = (lastY - y) / Math.max(1, dt);
-      speedUp = dt > 120 ? inst : speedUp * 0.4 + inst * 0.6;
       const up = y < lastY;
       lastY = y;
-      lastYAt = t;
-      if (animating) return;
+      if (animating) { samples = []; speedUp = 0; return; } // đà của chính hoạt ảnh không tính là ngón tay lướt
+      samples.push([t, y]);
+      while (samples.length > 2 && t - samples[1][0] >= 24) samples.shift();
+      speedUp = samples.length > 1 ? (samples[0][1] - y) / Math.max(8, t - samples[0][0]) : 0;
       // Cuộn lên trong phần hồ sơ tới gần mép "Giới thiệu chung" (trống đồng không bao giờ lăn dần theo tay):
       // - đà lướt mạnh: chạy tiếp trống đồng về công trình cuối, nối liền đà đang có (không dừng khựng);
       // - đà vừa phải sẽ trôi quá mép: giảm tốc êm và dừng đúng mép;
@@ -5083,14 +5160,16 @@
       const viaTouch = touching || t - lastSwipeEnd < 2500;
       if (viaTouch && up && !navigating && !blocked() && y > tops[last - 1] + 2) {
         const gap = y - tops[last]; // > 0: còn trong phần hồ sơ; < 0: đã lọt vào đoạn trống đồng
-        if (!touching && speedUp >= FLING_BACK && gap < window.innerHeight * 0.6) {
+        // Đà để quyết định: số đo qua sự kiện cuộn, hoặc đà lúc nhấc tay giảm dần (chỉ khi trang thật sự đang trôi lên).
+        const vUp = Math.max(speedUp, speedUp > 0.3 ? releaseUp * 0.998 ** (t - releaseAt) : 0);
+        if (!touching && vUp >= FLING_BACK && gap < window.innerHeight * 0.6) {
           root.classList.add('scroll-lock');
           go(last - 1, 1500, speedUp);
           return;
         }
-        if (gap > 1 && !touching && speedUp > 0.05 && speedUp < FLING_BACK && speedUp * 500 > gap) {
+        if (gap > 1 && !touching && vUp > 0.05 && vUp < FLING_BACK && vUp * 500 > gap) {
           root.classList.add('scroll-lock');
-          go(last, THREE.MathUtils.clamp((3 * gap) / speedUp, 140, 700), speedUp);
+          go(last, THREE.MathUtils.clamp((3 * gap) / Math.max(0.05, speedUp), 140, 700), speedUp);
           return;
         }
         if (gap < -1) {
@@ -5103,6 +5182,8 @@
       }
       settleTimer = setTimeout(() => {
         if (animating || touching || navigating || root.classList.contains('opening-on')) return;
+        // Đã dừng ở hành trình (phím Home, cuộn tay…) mà còn chiều cao chờ: nhận lúc này (không ngắt lúc đang cuộn).
+        if (window.scrollY <= tops[last - 1] + 2) applyAppH();
         const y = window.scrollY;
         if (y <= tops[0] || y >= tops[last]) return;
         const nearest = Math.round(position());
@@ -5148,6 +5229,7 @@
       // "#hanh-trinh" (logo, menu) chính là đầu hành trình: cũng đi thẳng, không bị tự canh kéo về công trình giữa đường.
       if (!target || (target !== section && section.contains(target))) return;
       e.preventDefault();
+      if (target === section) applyAppH();
       cancelAnimationFrame(frame);
       animating = false;
       root.classList.remove('scroll-lock');
@@ -5161,6 +5243,7 @@
         if (!navigating) return;
         navigating = false;
         window.removeEventListener('scrollend', done);
+        if (window.scrollY <= tops[last - 1] + 2) applyAppH();
         // Bố cục có thể đổi trong lúc cuộn (ảnh tải, hiệu ứng hiện dần): canh lại cho đúng mép mục.
         const off = target.getBoundingClientRect().top - (parseFloat(getComputedStyle(target).scrollMarginTop) || 0);
         if (Math.abs(off) > 4) window.scrollTo({ top: window.scrollY + off, behavior: 'instant' });
