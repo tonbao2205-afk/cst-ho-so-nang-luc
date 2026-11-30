@@ -9,6 +9,12 @@
 3. CHƯA ĐẠT → sửa tiếp và gọi lại `ui-verifier`. Chỉ báo người dùng "xong" khi ĐẠT.
 4. Tự kiểm nhanh: `python -I .claude/skills/check-ui/check_ui.py --quick` (ảnh trong `.claude/ui-check/`).
 
+## Điện thoại / máy cảm ứng (lớp `html.pm`)
+- Máy không có chuột (`!matchMedia('(hover: hover) and (pointer: fine)')`) dùng `setupPhoneStepper` thay `setupStepper` (máy tính giữ nguyên, kể cả trống đồng lăn).
+- Hành trình là lớp cố định kín màn hình, cuộn **bên trong** bằng script (`section.scrollTop`), trang không cuộn. Hồ sơ là trang cuộn bình thường của trình duyệt, bắt đầu từ "Giới thiệu chung"; script không đụng vào lúc đang đọc. Không có trống đồng lăn, không có đoạn cuộn chuyển tiếp nào giữa hai phần (đừng thêm lại: thanh địa chỉ trình duyệt thu/giãn sẽ làm trang nhảy).
+- Chuyển màn: tấm hồ sơ trượt theo ngón tay (`pm-sheet`): công trình cuối vuốt lên → hồ sơ (`pm-profile`); đầu hồ sơ kéo xuống → về công trình cuối. Menu / logo / `#ct-N` đi qua `showJourney` / `showProfile`. Lúc đọc hồ sơ cảnh 3D nghỉ vẽ (`phoneView.hidden`).
+- Kiểm tra: `window.__cstPhone` (`state()`, `go`, `toProfile`, `toJourney`).
+
 ## Giao diện tối
 - Phần hồ sơ (`.profile`, từ "Giới thiệu chung" trở đi) có giao diện tối: lớp `html.theme-dark` (script đầu trang: theo `localStorage['cst-theme']`, chưa chọn thì theo `prefers-color-scheme`; nút `.theme-btn` trên thanh đầu trang). CSS ở khối "Giao diện tối cho phần hồ sơ" cuối `<style>`: đổi biến màu trong `.profile` + vài nút nền son giữ đỏ sẫm. Nền tối `#17110e` phải khớp `PAPER_DARK` trong script 3D. Thêm khối mới có màu cứng (hex/rgba) thì thêm luôn bản tối.
 

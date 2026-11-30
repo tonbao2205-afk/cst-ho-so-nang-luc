@@ -34,7 +34,8 @@ MEASURE = r"""
   const header = r(document.querySelector('.site-header'));
   const rail = document.querySelector('[data-journey] > .journey__rail');
   const railRect = rail && getComputedStyle(rail).opacity !== '0' && getComputedStyle(rail).display !== 'none' ? r(rail) : null;
-  const inJourney = document.documentElement.classList.contains('in-journey') || (step && scrollY < 50);
+  // Điện thoại (html.pm): đang đọc hồ sơ thì lớp hành trình ẩn hẳn (pm-profile) → không đo khung công trình.
+  const inJourney = !document.documentElement.classList.contains('pm-profile') && (document.documentElement.classList.contains('in-journey') || (step && scrollY < 50));
   if (step && step.classList.contains('chapter-step') && Math.abs(step.getBoundingClientRect().top) > 3)
     issues.push(`cuộn dừng lệch bước công trình ${Math.round(step.getBoundingClientRect().top)}px (ảnh/khung chữ bị xô)`);
   if (box && inJourney) {
@@ -209,6 +210,33 @@ async def run_viewport(browser, url, out, name, w, h, mobile):
                 await asyncio.sleep(1.5)
                 await shot(f"muc-{sec}")
             if mobile:
+                # Điện thoại (html.pm): hồ sơ là trang cuộn riêng; từ đầu hồ sơ kéo xuống thì tấm hồ sơ trượt xuống, về công trình cuối.
+                if await js("!!window.__cstPhone"):
+                    state = await js("JSON.stringify(window.__cstPhone.state())")
+                    if '"mode":"profile"' not in (state or ""):
+                        result["steps"][-1].setdefault("issues", []).append(f"điện thoại: lăn/vuốt từ công trình cuối không sang màn hồ sơ ({state})")
+                    # Giữ ngón tay giữa chừng (kéo xuống 220px) để chụp tấm hồ sơ đang trượt, rồi nhả.
+                    await js("""(async () => {
+                      window.scrollTo({top: 0, behavior: 'instant'});
+                      const target = document.querySelector('#gioi-thieu h2') || document.body;
+                      const mk = (y) => new Touch({identifier: 7, target, clientX: innerWidth / 2, clientY: y, pageX: innerWidth / 2, pageY: y});
+                      const fire = (type, y) => target.dispatchEvent(new TouchEvent(type, {bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [mk(y)], targetTouches: type === 'touchend' ? [] : [mk(y)], changedTouches: [mk(y)]}));
+                      window.__cstRelease = () => fire('touchend', 420);
+                      fire('touchstart', 200);
+                      for (let y = 220; y <= 420; y += 20) { await new Promise((r) => setTimeout(r, 30)); fire('touchmove', y); }
+                    })()""")
+                    await asyncio.sleep(1.5)
+                    await shot("tam-ho-so-dang-truot")
+                    state = await js("JSON.stringify(window.__cstPhone.state())")
+                    if '"sheetOn":true' not in (state or ""):
+                        result["steps"][-1].setdefault("issues", []).append(f"điện thoại: kéo xuống ở đầu hồ sơ, tấm hồ sơ không đi theo tay ({state})")
+                    await js("window.__cstRelease()")
+                    await asyncio.sleep(4)
+                    await shot("ve-hanh-trinh")
+                    state = await js("JSON.stringify(window.__cstPhone.state())")
+                    scrollable = await js("document.documentElement.scrollHeight > innerHeight + 1")
+                    if '"mode":"journey"' not in (state or "") or scrollable:
+                        result["steps"][-1].setdefault("issues", []).append(f"điện thoại: từ đầu hồ sơ không về được hành trình / trang còn cuộn được ({state}, cuộn được: {scrollable})")
                 await js("document.querySelector('.menu-btn')?.click()")
                 await asyncio.sleep(1)
                 await shot("muc-luc")

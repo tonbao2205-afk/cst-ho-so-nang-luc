@@ -1686,6 +1686,90 @@
     }
   }
 
+  /* ---------- Điện thoại / máy cảm ứng (lớp html.pm do script 3D đặt): hành trình và hồ sơ là hai màn riêng ----------
+     Hành trình: một lớp cố định kín màn hình, tự cuộn bên trong bằng script. Trang không cuộn nên thanh địa chỉ của
+     trình duyệt không thu/giãn, không có gì để nhảy.
+     Hồ sơ: trang cuộn bình thường của trình duyệt, bắt đầu ngay từ "Giới thiệu chung" (phía trên không còn đoạn
+     hành trình co giãn theo chiều cao màn hình, không còn đoạn trống đồng lăn).
+     Chuyển giữa hai màn: tấm hồ sơ trượt lên / xuống theo ngón tay (xem setupPhoneStepper). */
+  html.pm {
+    overscroll-behavior-y: none;
+  }
+
+  html.pm .journey {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 0;
+    overflow: hidden;
+    touch-action: none;
+  }
+
+  /* Khung chữ dài vẫn tự cuộn bên trong. */
+  html.pm [data-journey] .chapter {
+    touch-action: pan-y;
+    overscroll-behavior: contain;
+  }
+
+  html.pm .outro-step {
+    display: none;
+  }
+
+  /* Lớp hành trình bắt đầu từ đỉnh màn hình (nằm dưới thanh đầu trang) chứ không từ dưới thanh đầu trang như bản
+     máy tính: hạ chữ màn mở đầu xuống đúng bằng chiều cao thanh đầu trang để bố cục như cũ (logo 3D hạ theo, xem resize). */
+  @media (max-width: 760px) {
+    html.pm .intro-step {
+      padding-bottom: calc(max(22px, 84px - var(--pm-top, 62px)) + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
+  html.pm .journey ~ .profile {
+    margin-top: 0;
+    background: var(--giay);
+  }
+
+  /* Đang ở hành trình: tấm hồ sơ đậu sẵn dưới đáy màn hình (bố cục đã dựng, chỉ việc trượt lên). */
+  html.pm:not(.pm-profile) .journey ~ .profile {
+    position: fixed;
+    top: var(--pm-top, 60px);
+    right: 0;
+    bottom: 0;
+    left: 0;
+    overflow: hidden;
+    visibility: hidden;
+    transform: translate3d(0, 100%, 0);
+  }
+
+  html.pm.pm-sheet .journey ~ .profile {
+    visibility: visible;
+    will-change: transform;
+    box-shadow: 0 -18px 40px rgba(0, 0, 0, .45);
+  }
+
+  html.pm:not(.pm-profile) .site-footer,
+  html.pm:not(.pm-profile) .cst-scroll {
+    display: none;
+  }
+
+  /* Đang đọc hồ sơ: lớp hành trình ẩn hẳn (cảnh 3D nghỉ vẽ). pm-under: hiện lại bên dưới lúc hồ sơ mờ dần để đổi màn. */
+  html.pm.pm-profile:not(.pm-under) .journey {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  html.pm.pm-under .journey ~ .profile {
+    opacity: 0;
+    transition: opacity .22s ease;
+    pointer-events: none;
+  }
+
+  /* Gợi ý đầu hồ sơ trên điện thoại là "kéo xuống": mũi tên chỉ xuống. */
+  html.pm .back-hint__arrow {
+    rotate: 180deg;
+  }
+
   /* Các mục hồ sơ hiện dần khi cuộn tới (chỉ khi script bật và người xem không tắt chuyển động). */
   html.reveal-on .profile .section .wrap {
     opacity: 0;
@@ -3512,7 +3596,7 @@
   <div class="profile">
     <section class="section" id="gioi-thieu">
       <div class="wrap">
-        <p class="back-hint" aria-hidden="true"><span class="back-hint__touch">Vuốt mạnh lên để quay lại hành trình</span><span class="back-hint__mouse">Lăn chuột lên để quay lại hành trình</span><svg class="back-hint__arrow" viewBox="0 0 12 26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 25V2M1.5 6.5 6 2l4.5 4.5"/></svg></p>
+        <p class="back-hint" aria-hidden="true"><span class="back-hint__touch">Kéo xuống để quay lại hành trình</span><span class="back-hint__mouse">Lăn chuột lên để quay lại hành trình</span><svg class="back-hint__arrow" viewBox="0 0 12 26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 25V2M1.5 6.5 6 2l4.5 4.5"/></svg></p>
         <header class="section__head">
           <p class="eyebrow">Giới thiệu chung</p>
           <h2>Công ty Cổ phần Xây dựng Công trình Văn hóa Thể thao và Du lịch</h2>
@@ -4631,6 +4715,11 @@
   const section = document.querySelector('[data-journey]');
   const chapterData = JSON.parse(document.getElementById('featured-data').textContent);
 
+  // Điện thoại / máy cảm ứng (không có chuột): hành trình và hồ sơ là hai màn riêng (xem setupPhoneStepper).
+  const PHONE = !window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  // hidden: lớp hành trình đang ẩn (đang đọc hồ sơ) → nghỉ vẽ 3D; wake: vẽ lại (đo lại khung vẽ nếu đã đổi cỡ) khi hiện lại.
+  const phoneView = { hidden: false, dirty: false, wake: null };
+
   const canUse3d = () => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
     const probe = document.createElement('canvas');
@@ -5290,6 +5379,449 @@
     return { position, go, exit };
   }
 
+  /* ---------- Bộ chuyển công trình cho điện thoại / máy cảm ứng ----------
+     Khác bản máy tính (setupStepper): không dùng vị trí cuộn của trang.
+     - Hành trình là lớp cố định (html.pm .journey), cuộn bên trong bằng script (scrollTop), một lần vuốt = một công trình.
+     - Hồ sơ là trang cuộn bình thường của trình duyệt; script không đụng vào lúc đang đọc.
+     - Công trình cuối vuốt lên: tấm hồ sơ trượt lên theo ngón tay. Đầu hồ sơ kéo xuống: tấm hồ sơ trượt xuống, lộ lại
+       hành trình. Không còn trống đồng lăn, không còn đoạn cuộn chuyển tiếp giữa hai phần. */
+  function setupPhoneStepper(section, chapters) {
+    const root = document.documentElement;
+    const profile = document.querySelector('.journey ~ .profile');
+    const steps = [...section.querySelectorAll(':scope > .step:not(.outro-step)')];
+    const last = steps.length - 1; // công trình cuối
+    const clamp = THREE.MathUtils.clamp;
+    const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+    const easeOut = (t) => 1 - (1 - t) ** 3;
+    const WHEEL_GAP_MS = 180;
+    const SWIPE_MIN_PX = 36;
+    // Mất lớp pm (3D hỏng giữa chừng → bản tĩnh): không giữ cử chỉ nào nữa.
+    const blocked = () => !root.classList.contains('pm') || ['opening-on', 'curtain-on', 'menu-open', 'gallery-open'].some((c) => root.classList.contains(c));
+
+    let mode = 'journey';   // 'journey' | 'profile'
+    let active = -1;
+    let tops = [];
+    let vy = 0;             // vị trí cuộn của lớp hành trình (số thực; scrollTop của trình duyệt có thể làm tròn)
+    let animating = false;
+    let frame = 0;
+    let sheetOn = false;    // tấm hồ sơ đang trượt (theo tay hoặc tự chạy)
+    let sheetY = 0;         // px: 0 = hồ sơ kín màn hình
+    let sheetFrame = 0;
+    let dots = [];
+    let moveOn = false;
+    let syncMove = () => {};
+
+    // Vị trí liên tục trong hành trình: 2.4 = đã đi 40% từ công trình 2 sang 3.
+    const position = () => {
+      if (!tops.length || vy <= tops[0]) return 0;
+      for (let i = 0; i < last; i += 1) {
+        if (vy < tops[i + 1]) return i + (vy - tops[i]) / (tops[i + 1] - tops[i]);
+      }
+      return last;
+    };
+    const atLast = () => position() > last - 0.02;
+    const nextIndex = (dir) => {
+      const f = position();
+      return clamp(dir > 0 ? Math.floor(f + 0.15) + 1 : Math.ceil(f - 0.15) - 1, 0, last);
+    };
+    const update = () => {
+      const f = position();
+      root.classList.toggle('in-journey', (mode === 'journey' || sheetOn) && f > 0.08);
+      const index = Math.round(f);
+      if (index === active) return;
+      active = index;
+      steps.forEach((el, i) => el.classList.toggle('is-active', i === index));
+      dots.forEach((el, i) => {
+        if (i + 1 === index) el.setAttribute('aria-current', 'step');
+        else el.removeAttribute('aria-current');
+      });
+    };
+    const setY = (y) => {
+      vy = y;
+      section.scrollTop = y;
+      update();
+    };
+    // Chiều cao các bước theo đúng khung của lớp hành trình (đo thật, không theo innerHeight / vh của từng trình duyệt).
+    const measure = () => {
+      section.style.setProperty('--app-h', `${section.clientHeight}px`);
+      tops = steps.map((el) => el.offsetTop);
+      // Mép trên của tấm hồ sơ = chỗ phần hồ sơ nằm khi là trang thường (ngay dưới thanh đầu trang).
+      const top = Math.round(section.parentElement.getBoundingClientRect().top + window.scrollY);
+      root.style.setProperty('--pm-top', `${Math.max(0, top)}px`);
+    };
+    measure();
+    new ResizeObserver(() => {
+      if (phoneView.hidden) return; // đang đọc hồ sơ: đo lại khi quay về hành trình (wakeJourney)
+      const index = Math.max(0, active);
+      measure();
+      if (!animating) setY(tops[index]);
+    }).observe(section);
+    window.addEventListener('load', () => { if (!phoneView.hidden) measure(); });
+    // Thanh địa chỉ thu/giãn (chỉ đổi chiều cao): script đầu trang không ghi lại --app-h trên <html>. Bản này không
+    // dùng số đó (lớp hành trình tự đo khung của mình), mà ghi biến trên <html> là tính lại kiểu cả trang → khựng lúc đọc.
+    window.__cstHoldAppH = () => true;
+
+    const go = (index, ms) => {
+      index = clamp(index, 0, last);
+      if (mode !== 'journey' || sheetOn) { showJourney(index); return; }
+      measure();
+      cancelAnimationFrame(frame);
+      const from = vy;
+      if (Math.abs(tops[index] - from) < 1) { animating = false; return; }
+      const duration = ms || 760;
+      const startAt = performance.now();
+      animating = true;
+      const tick = (now) => {
+        const k = clamp((now - startAt) / duration, 0, 1);
+        setY(from + (tops[index] - from) * easeInOut(k)); // đích đọc lại mỗi khung hình (khung có thể đổi cao giữa chừng)
+        if (k < 1) { frame = requestAnimationFrame(tick); return; }
+        animating = false;
+      };
+      frame = requestAnimationFrame(tick);
+    };
+
+    /* Tấm hồ sơ: lúc chuyển màn, phần hồ sơ là một tấm cố định trượt trên lớp hành trình. */
+    const sheetFull = () => Math.max(1, window.innerHeight - (parseFloat(root.style.getPropertyValue('--pm-top')) || 0));
+    const placeSheet = (y) => {
+      sheetY = y;
+      profile.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0)`;
+    };
+    const wakeJourney = () => {
+      if (!phoneView.hidden) return;
+      phoneView.hidden = false;
+      measure();
+      setY(tops[Math.max(0, active)]);
+      if (phoneView.wake) phoneView.wake(); // khung vẽ có thể đã đổi cỡ trong lúc ẩn
+    };
+    // Cho cả hai lớp cùng hiện. Từ hồ sơ: trang đang ở đầu (cuộn 0) nên đổi sang tấm cố định không xô lệch gì.
+    const beginSheet = () => {
+      cancelAnimationFrame(sheetFrame);
+      if (sheetOn) return;
+      sheetOn = true;
+      if (mode === 'profile') {
+        if (window.scrollY !== 0) window.scrollTo({ top: 0, behavior: 'instant' });
+        placeSheet(0);
+        wakeJourney();
+        root.classList.remove('pm-profile');
+      } else {
+        placeSheet(sheetFull());
+      }
+      root.classList.add('pm-sheet');
+      update();
+      syncMove();
+    };
+    const endSheet = (toProfile) => {
+      sheetOn = false;
+      mode = toProfile ? 'profile' : 'journey';
+      root.classList.toggle('pm-profile', toProfile);
+      root.classList.remove('pm-sheet');
+      profile.style.transform = '';
+      phoneView.hidden = toProfile;
+      if (toProfile) window.scrollTo({ top: 0, behavior: 'instant' });
+      update();
+      syncMove();
+    };
+    // Trượt nốt tới đích (v: vận tốc ngón tay lúc nhấc, px/ms, để chạy tiếp cùng nhịp).
+    const settleSheet = (toProfile, v, after) => {
+      cancelAnimationFrame(sheetFrame);
+      const from = sheetY;
+      const to = toProfile ? 0 : sheetFull();
+      const dist = Math.abs(to - from);
+      if (dist < 1) { endSheet(toProfile); if (after) after(); return; }
+      const duration = clamp(dist / Math.max(1.2, Math.abs(v || 0) * 1.4), 180, 460);
+      const startAt = performance.now();
+      const tick = (now) => {
+        const k = clamp((now - startAt) / duration, 0, 1);
+        placeSheet(from + (to - from) * easeOut(k));
+        if (k < 1) { sheetFrame = requestAnimationFrame(tick); return; }
+        endSheet(toProfile);
+        if (after) after();
+      };
+      sheetFrame = requestAnimationFrame(tick);
+    };
+    const toProfile = (after) => {
+      if (mode === 'profile' && !sheetOn) { if (after) after(); return; }
+      beginSheet();
+      settleSheet(true, 0, after);
+    };
+    // startY: trang đang bị kéo giãn xuống bao nhiêu px (iPhone) → tấm bắt đầu từ đúng chỗ đó, không giật.
+    const toJourney = (startY) => {
+      if (mode === 'journey' && !sheetOn) return;
+      beginSheet();
+      if (startY > 0) placeSheet(Math.min(startY, sheetFull()));
+      settleSheet(false, 0);
+    };
+    // Tới công trình index từ bất kỳ đâu (menu, logo, thanh chấm).
+    const showJourney = (index) => {
+      index = clamp(index, 0, last);
+      if (mode === 'journey' && !sheetOn) { go(index); return; }
+      cancelAnimationFrame(frame);
+      animating = false;
+      if (sheetOn || window.scrollY <= 2) {
+        beginSheet();
+        setY(tops[index]);
+        settleSheet(false, 0);
+        return;
+      }
+      // Đang đọc sâu trong hồ sơ: hành trình hiện sẵn bên dưới (đã ở đúng công trình), hồ sơ mờ dần rồi đổi màn.
+      wakeJourney();
+      setY(tops[index]);
+      root.classList.add('pm-under');
+      setTimeout(() => {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        mode = 'journey';
+        root.classList.remove('pm-profile', 'pm-under');
+        update();
+        syncMove();
+      }, 240);
+    };
+    let navToken = 0;
+    const scrollToTarget = (target, smooth) => {
+      const offset = () => target.getBoundingClientRect().top - (parseFloat(getComputedStyle(target).scrollMarginTop) || 0);
+      window.scrollTo({ top: Math.max(0, window.scrollY + offset()), behavior: smooth ? 'smooth' : 'instant' });
+      if (!smooth) return;
+      // Bố cục có thể đổi trong lúc cuộn (ảnh tải, hiệu ứng hiện dần): cuộn xong thì canh lại cho đúng mép mục.
+      const token = ++navToken;
+      const done = () => {
+        window.removeEventListener('scrollend', done);
+        if (token !== navToken || mode !== 'profile' || sheetOn) return;
+        navToken += 1;
+        if (Math.abs(offset()) > 4) window.scrollTo({ top: Math.max(0, window.scrollY + offset()), behavior: 'instant' });
+      };
+      window.addEventListener('scrollend', done);
+      setTimeout(done, 2500);
+    };
+    const showProfile = (target) => {
+      if (mode === 'profile' && !sheetOn) { scrollToTarget(target, true); return; }
+      toProfile(() => { if (target !== profile.firstElementChild) scrollToTarget(target, true); });
+    };
+
+    // Khung công trình nội dung dài (cuộn bên trong): còn cuộn được theo hướng này thì để khung tự cuộn.
+    const scrollBox = (target) => {
+      const box = target && target.closest ? target.closest('[data-journey] .chapter') : null;
+      return box && box.scrollHeight > box.clientHeight + 1 ? box : null;
+    };
+    const innerScroller = (target, dir) => {
+      const box = scrollBox(target);
+      if (!box) return null;
+      const can = dir > 0 ? box.scrollTop + box.clientHeight < box.scrollHeight - 1 : box.scrollTop > 1;
+      return can ? box : null;
+    };
+    const hScroller = (target) => {
+      for (let el = target; el && el !== document.body && el.nodeType === 1; el = el.parentElement) {
+        if (el.scrollWidth > el.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowX)) return true;
+      }
+      return false;
+    };
+
+    /* Ngón tay.
+       Hành trình: mọi cú vuốt do script xử lý (trang không có gì để trình duyệt cuộn).
+       Hồ sơ: trình duyệt tự cuộn; script chỉ nhận đúng một cử chỉ: đang ở đầu trang mà kéo xuống. */
+    let tY = 0;
+    let tX = 0;
+    let tMode = null; // null (chưa rõ) | 'step' | 'sheet-up' | 'sheet-down' | 'native' | 'ignore'
+    let tTarget = null;
+    let tAtTop = false;
+    let trail = [];
+    const fingerUp = () => { // vận tốc ngón tay (px/ms, dương = đi lên), đo trên ~100ms cuối
+      const b = trail[trail.length - 1];
+      if (!b) return 0;
+      const a = trail.find((p) => b.t - p.t <= 100) || b;
+      return b.t > a.t ? (a.y - b.y) / (b.t - a.t) : 0;
+    };
+    const openPx = () => Math.min(120, window.innerHeight * 0.16);
+    window.addEventListener('touchstart', (e) => {
+      const p = e.touches[0];
+      tY = p.clientY;
+      tX = p.clientX;
+      tTarget = e.target;
+      trail = [{ t: performance.now(), y: tY }];
+      tMode = e.touches.length > 1 || sheetOn ? 'ignore' : null;
+      tAtTop = mode === 'profile' && !sheetOn && window.scrollY <= 1;
+      navToken += 1; // đang tự cuộn tới một mục mà người xem chạm vào: thôi canh lại
+    }, { passive: true });
+    const onTouchMove = (e) => {
+      if (tMode === 'native') return;
+      if (tMode === 'ignore') {
+        if (sheetOn && e.cancelable) e.preventDefault(); // tấm đang tự trượt: không để trang cuộn chen vào
+        return;
+      }
+      if (blocked()) return;
+      const p = e.touches[0];
+      trail.push({ t: performance.now(), y: p.clientY });
+      if (trail.length > 12) trail.shift();
+      const up = tY - p.clientY; // > 0: ngón tay đi lên (xem tiếp phía dưới)
+      if (mode === 'profile' && tMode !== 'sheet-down') {
+        // Quyết định ngay ở lần di chuyển đầu: chỉ giữ cú kéo xuống từ đầu trang; còn lại trả hết cho trình duyệt.
+        if (tAtTop && up < 0 && -up >= Math.abs(p.clientX - tX) && e.cancelable && !hScroller(tTarget)) {
+          tMode = 'sheet-down';
+          beginSheet();
+        } else {
+          tMode = 'native';
+          return;
+        }
+      }
+      if (tMode === 'sheet-down') {
+        if (e.cancelable) e.preventDefault();
+        placeSheet(clamp(-up, 0, sheetFull()));
+        return;
+      }
+      if (!tMode) {
+        if (e.cancelable && !scrollBox(tTarget)) e.preventDefault();
+        if (Math.abs(up) <= 6) return;
+        const dir = Math.sign(up);
+        if (innerScroller(tTarget, dir)) { tMode = 'native'; return; }
+        if (dir > 0 && !animating && atLast()) {
+          tMode = 'sheet-up';
+          beginSheet();
+        } else {
+          tMode = 'step';
+        }
+      }
+      if (e.cancelable) e.preventDefault();
+      if (tMode === 'sheet-up') placeSheet(clamp(sheetFull() - up, 0, sheetFull()));
+    };
+    // Trình nghe touchmove chặn được (không passive) bắt trình duyệt chờ script trước khi cuộn: chỉ gắn khi cần
+    // (hành trình, tấm đang trượt, đầu hồ sơ). Đọc sâu trong hồ sơ thì gỡ ra, trình duyệt cuộn không chờ gì.
+    syncMove = () => {
+      const want = mode !== 'profile' || sheetOn || window.scrollY <= 40;
+      if (want === moveOn) return;
+      moveOn = want;
+      if (want) window.addEventListener('touchmove', onTouchMove, { passive: false });
+      else window.removeEventListener('touchmove', onTouchMove, { passive: false });
+    };
+    window.addEventListener('scroll', () => { if (mode === 'profile') syncMove(); }, { passive: true });
+    const touchEnd = (e, cancelled) => {
+      const m = tMode;
+      tMode = null;
+      const end = e.changedTouches && e.changedTouches[0];
+      const up = end ? tY - end.clientY : 0;
+      const v = fingerUp();
+      if (m === 'sheet-up') {
+        settleSheet(!cancelled && (up > openPx() || (v > 0.45 && up > 24)), v);
+        return;
+      }
+      if (m === 'sheet-down') {
+        settleSheet(cancelled || !(-up > openPx() || (v < -0.45 && up < -24)), v);
+        return;
+      }
+      if (cancelled || blocked()) return;
+      if (m === 'step' && !animating && !sheetOn && Math.abs(up) > SWIPE_MIN_PX) {
+        if (up > 0 && atLast()) toProfile();
+        else go(nextIndex(Math.sign(up)));
+        return;
+      }
+      // Trình duyệt không cho giữ cú kéo (đã tự kéo giãn trang): nhấc tay mà đã kéo xuống đủ xa từ đầu trang thì cũng về hành trình.
+      if (m === 'native' && mode === 'profile' && !sheetOn && tAtTop && up < -70 && window.scrollY <= 0) {
+        toJourney(Math.max(0, -window.scrollY));
+      }
+    };
+    window.addEventListener('touchend', (e) => touchEnd(e, false), { passive: true });
+    window.addEventListener('touchcancel', (e) => touchEnd(e, true), { passive: true });
+
+    // Chuột / bàn di chuột cắm thêm vào máy cảm ứng.
+    let lastWheel = 0;
+    window.addEventListener('wheel', (e) => {
+      if (e.ctrlKey || blocked() || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+      const dir = Math.sign(e.deltaY);
+      if (!dir) return;
+      const now = performance.now();
+      const gap = now - lastWheel;
+      if (mode === 'profile' && !sheetOn) {
+        lastWheel = now;
+        // Đầu hồ sơ lăn lên: một lượt lăn mới (không phải đà của lượt cuộn vừa rồi) mới quay về hành trình.
+        if (dir < 0 && window.scrollY <= 0) {
+          e.preventDefault();
+          if (gap > 400) toJourney(0);
+        }
+        return;
+      }
+      if (!sheetOn && innerScroller(e.target, dir)) return;
+      e.preventDefault();
+      lastWheel = now;
+      if (animating || sheetOn || gap < WHEEL_GAP_MS) return;
+      if (dir > 0 && atLast()) toProfile();
+      else go(nextIndex(dir));
+    }, { passive: false });
+
+    // Bàn phím.
+    window.addEventListener('keydown', (e) => {
+      if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
+      if (e.key === ' ' && e.target.closest && e.target.closest('button, a')) return;
+      const down = ['ArrowDown', 'PageDown'].includes(e.key) || (e.key === ' ' && !e.shiftKey);
+      const up = ['ArrowUp', 'PageUp'].includes(e.key) || (e.key === ' ' && e.shiftKey);
+      const dir = down ? 1 : up ? -1 : 0;
+      if (!dir || blocked()) return;
+      if (mode === 'profile' && !sheetOn) {
+        if (dir < 0 && window.scrollY <= 0) { e.preventDefault(); toJourney(0); }
+        return;
+      }
+      e.preventDefault();
+      if (animating || sheetOn) return;
+      if (dir > 0 && atLast()) toProfile();
+      else go(nextIndex(dir));
+    });
+
+    // Thanh chấm: biết đang ở công trình nào, bấm để nhảy thẳng tới.
+    const rail = document.createElement('nav');
+    rail.className = 'journey__rail';
+    rail.setAttribute('aria-label', 'Chọn công trình');
+    dots = chapters.map((chapter, i) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      const label = document.createElement('span');
+      label.className = 'journey__rail-label';
+      label.textContent = `${String(i + 1).padStart(2, '0')} · ${chapter.title}`;
+      button.append(label);
+      button.setAttribute('aria-label', chapter.title);
+      button.addEventListener('click', () => go(i + 1));
+      rail.append(button);
+      return button;
+    });
+    section.append(rail);
+
+    // Liên kết trong trang: "#hanh-trinh", "#ct-N" → hành trình; "#gioi-thieu", "#lien-he"… → hồ sơ.
+    const targetOf = (hash) => {
+      if (!hash || hash.length < 2) return null;
+      try { return document.getElementById(decodeURIComponent(hash.slice(1))); } catch { return null; }
+    };
+    const stepIndex = (target) => (target === section ? 0 : Math.max(0, steps.indexOf(target.closest('.step'))));
+    document.addEventListener('click', (e) => {
+      const link = e.target.closest && e.target.closest('a[href^="#"]');
+      if (!link) return;
+      const href = link.getAttribute('href');
+      const target = targetOf(href);
+      if (!target) return;
+      const inJourney = target === section || section.contains(target);
+      if (!inJourney && !profile.contains(target)) return;
+      e.preventDefault();
+      if (inJourney) { showJourney(stepIndex(target)); return; }
+      if (location.hash !== href) history.pushState(null, '', href);
+      window.dispatchEvent(new HashChangeEvent('hashchange')); // mục tới hiện ngay, không chờ hiệu ứng hiện dần
+      showProfile(target);
+    });
+
+    // Mục đầu của hồ sơ hiện sẵn (tấm trượt lên là thấy chữ ngay, không chờ hiệu ứng hiện dần).
+    if (profile.firstElementChild) profile.firstElementChild.classList.add('is-in');
+    // Mở trang kèm "#muc" của phần hồ sơ: vào thẳng hồ sơ.
+    const initial = targetOf(location.hash);
+    if (initial && profile.contains(initial)) {
+      mode = 'profile';
+      root.classList.add('pm-profile');
+      phoneView.hidden = true;
+      scrollToTarget(initial, false);
+    } else if (initial && initial !== section && section.contains(initial)) {
+      setY(tops[stepIndex(initial)]);
+    }
+    update();
+    syncMove();
+    root.classList.add('stepper-on');
+    // Cho bộ kiểm tra giao diện.
+    window.__cstPhone = { state: () => ({ mode, sheetOn, sheetY, active, y: vy, moveOn }), go, toProfile, toJourney, showJourney };
+
+    return { position, go, exit: () => 0, phone: true };
+  }
+
   /* ---------- Bảng ảnh 3D của một công trình ----------
      Cùng chủ đề với hành trình: phông trống đồng, bánh xe ảnh khung vàng, khung chữ (trái trên máy tính,
      dưới trên điện thoại), thanh chấm tứ giác. Mỗi lần lăn chuột / vuốt / bấm phím sang đúng một ảnh. */
@@ -5642,6 +6174,10 @@
   function start() {
     // Hiện khung 3D trước để đo được kích thước canvas.
     document.documentElement.classList.add('has-3d');
+    if (PHONE) {
+      document.documentElement.classList.add('pm');
+      section.style.setProperty('--app-h', `${section.clientHeight}px`);
+    }
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(pixelRatio3d());
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -5772,6 +6308,7 @@
     let drawNow = null; // = vòng vẽ, gán sau khi tạo
     window.addEventListener('cst-theme', () => { redraw = true; });
     const resize = () => {
+      if (phoneView.hidden) { phoneView.dirty = true; return; } // đang đọc hồ sơ (thanh địa chỉ thu/giãn liên tục): đo lại khi quay về hành trình
       redraw = true;
       const { clientWidth: w, clientHeight: h } = stage;
       renderer.setSize(w, h, false);
@@ -5803,6 +6340,8 @@
           return h - pad - (step.querySelector('.chapter')?.offsetHeight ?? h * 0.45);
         });
         narrowFit = { w, h, headerBottom, boxTops, visH, visW: visH * camera.aspect };
+        // Bản điện thoại hai màn: khung vẽ bắt đầu từ đỉnh màn hình → hạ logo mở đầu xuống bằng chiều cao thanh đầu trang.
+        if (PHONE) logoBase.y -= (headerBottom * visH) / h;
         // Thanh chấm bám ngay dưới thanh đầu trang (đo thật, tính cả tai thỏ).
         document.documentElement.style.setProperty('--rail-top', `${Math.round(headerBottom + 10)}px`);
       }
@@ -5812,6 +6351,12 @@
       if (drawNow) drawNow();
     };
     resize();
+    phoneView.wake = () => {
+      const { clientWidth: w, clientHeight: h } = stage;
+      const size = renderer.getSize(new THREE.Vector2());
+      if (phoneView.dirty || size.x !== w || size.y !== h) { phoneView.dirty = false; resize(); }
+      else redraw = true;
+    };
     window.addEventListener('resize', resize);
     // Khung chữ đổi cao (phông tải xong, xoay máy...) thì đo lại chỗ cho ảnh.
     if ('ResizeObserver' in window) {
@@ -5824,7 +6369,7 @@
     // Tiến trình: 0 = logo, 1..N = công trình thứ N ở chính giữa, N+1 = cảnh kết.
     const lastChapter = chapterData.length;
     const ease = (t) => t * t * (3 - 2 * t);
-    const stepper = setupStepper(section, chapterData);
+    const stepper = PHONE ? setupPhoneStepper(section, chapterData) : setupStepper(section, chapterData);
     const scrollTarget = stepper.position;
     // Bảng ảnh 3D: nút "Xem ảnh" (script thường bên dưới) gọi hàm này khi có 3D.
     const gallery = setupGallery3d();
@@ -5903,7 +6448,8 @@
       const dt = Math.min(0.1, (now - lastFrame) / 1000);
       lastFrame = now;
       // Bảng ảnh đang mở che kín màn hình: nghỉ vẽ hành trình cho nhẹ máy.
-      if (!visible || document.documentElement.classList.contains('gallery-open')) return;
+      // Điện thoại đang đọc hồ sơ (lớp hành trình ẩn): cũng nghỉ vẽ.
+      if (!visible || phoneView.hidden || document.documentElement.classList.contains('gallery-open')) return;
       const t = clock.getElapsedTime();
       // Bám theo vị trí cuộn theo thời gian thực (không phụ thuộc số khung hình/giây của máy).
       const target = scrollTarget();
@@ -5929,10 +6475,11 @@
       // đổi sang nền giấy (không trống, logo, ảnh), mép sau để lộ nền giấy nối liền phần hồ sơ bên dưới.
       const exitT = introT >= 1 ? stepper.exit() : 0;
       const paper = exitT >= 0.5;
-      const coverT = introT < 1 ? introT : exitT;
+      // Điện thoại: không có trống lăn chuyển cảnh (logo lùi vào, ảnh công trình 1 hạ dần từ trên xuống).
+      const coverT = stepper.phone ? 0 : introT < 1 ? introT : exitT;
       // Logo thu nhỏ, lùi vào trong lúc mép trống tiến tới (không thò mũi ra ngoài mép trống).
       const logoOut = THREE.MathUtils.smoothstep(sweepT, 0.05, 0.4);
-      const photoIn = swapped ? 1 : 0;
+      const photoIn = stepper.phone ? THREE.MathUtils.smoothstep(introT, 0.3, 1) : swapped ? 1 : 0;
       const gate = photoIn;
       // Cảnh kết: 0 khi công trình cuối ở giữa, 1 khi cuộn hết phần hành trình.
       // Không còn cảnh kết riêng (công trình cuối → trống lăn → phần hồ sơ): giữ nguyên cảnh công trình cuối.
@@ -6047,6 +6594,10 @@
     document.fonts.load('600 38px Oswald').finally(() => {
       try { start(); } catch (error) {
         document.documentElement.classList.remove('has-3d');
+        if (PHONE) { // về bản tĩnh: trang cuộn bình thường (setupPhoneStepper tự nghỉ khi mất lớp pm)
+          document.documentElement.classList.remove('pm', 'pm-profile', 'pm-sheet', 'pm-under', 'stepper-on');
+          section.style.removeProperty('--app-h');
+        }
         console.error('3D không khởi tạo được, dùng bản tĩnh.', error);
         signalReady();
       }
