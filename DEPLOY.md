@@ -73,37 +73,36 @@ python tests/smoke_test.py --url http://127.0.0.1:8080
 
 ## Máy chủ đang chạy (VPS)
 
-**VPS:** `103.159.52.49`, Ubuntu 24.04. Trang đang chạy ở http://103.159.52.49/
+**VPS:** `103.159.52.49`, Ubuntu 24.04. Trang đang chạy ở **https://ditichviet.vn/** (admin: https://ditichviet.vn/admin/).
 
 - **Docker và tường lửa:** đã cài Docker. Tường lửa `ufw` chỉ mở các cổng 22, 80 và 443.
 - **Tài khoản `deploy`:** chỉ đăng nhập bằng khóa SSH, thuộc nhóm docker. GitHub Actions dùng tài khoản này, không dùng mật khẩu root.
 - **Thư mục cấu hình** `/home/deploy/cst-site/` gồm `docker-compose.yml`, `Caddyfile`, `Caddyfile.ip` và `.env`. Tệp `.env` chứa mật khẩu admin và không có trên GitHub.
-- **Chưa có tên miền:** `.env` đang đặt `CADDYFILE=Caddyfile.ip`, nên trang chỉ chạy HTTP và **trang admin bị chặn (403)**.
+- **Tên miền:** `ditichviet.vn` (bản ghi A) và `www.ditichviet.vn` (CNAME) trỏ về VPS. `.env` đặt `DOMAIN=ditichviet.vn`, `CADDYFILE=Caddyfile`: Caddy tự cấp HTTPS, `www` chuyển về tên miền chính, trang admin mở ra Internet (đặt mật khẩu mạnh). Vào bằng IP `http://103.159.52.49/` không còn ra trang.
 
 ### Deploy tự động
 
 Mỗi lần push lên `main`, nếu kiểm thử và build image đều đạt, job `deploy` sẽ:
 
 1. SSH vào VPS bằng tài khoản `deploy`.
-2. Ghi `IMAGE=…:sha-<commit>` vào `.env`.
+2. Ghi `IMAGE=…:sha-<commit>` vào `.env`. Nếu có biến `SITE_DOMAIN` thì ghi luôn `DOMAIN=<tên miền>` và `CADDYFILE=Caddyfile`.
 3. Chạy `docker compose pull` rồi `docker compose up -d`.
 4. Kiểm tra `SITE_URL` có trả về 200.
 
 Cấu hình trên GitHub (Settings → Secrets and variables → Actions):
 
 - **Secrets:** `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`.
-- **Variables:** `DEPLOY_ENABLED=true`, `DEPLOY_PATH=~/cst-site`, `SITE_URL`.
+- **Variables:** `DEPLOY_ENABLED=true`, `DEPLOY_PATH=~/cst-site`, `SITE_DOMAIN=ditichviet.vn`, `SITE_URL=https://ditichviet.vn/`.
 
 Muốn tạm dừng deploy tự động thì đặt `DEPLOY_ENABLED=false`.
 
-### Khi có tên miền
+### Đổi tên miền
 
-1. Trỏ bản ghi A của tên miền (và `www` nếu dùng) về `103.159.52.49`.
-2. Trên VPS, sửa `/home/deploy/cst-site/.env`:
-   - `DOMAIN=<tên miền>`
-   - `CADDYFILE=Caddyfile`
-3. Chạy `docker compose up -d` trong thư mục đó. Caddy tự lấy chứng chỉ HTTPS và trang admin mở ở `https://<tên miền>/admin/`.
-4. Trên GitHub, đổi biến `SITE_URL` thành `https://<tên miền>/`.
+1. Trỏ bản ghi A của tên miền mới (và `www` nếu dùng) về `103.159.52.49`.
+2. Trên GitHub (Settings → Secrets and variables → Actions → Variables), đổi `SITE_DOMAIN=<tên miền>` và `SITE_URL=https://<tên miền>/`.
+3. Push lên `main` (hoặc chạy lại job deploy): CI ghi tên miền vào `.env` trên VPS và khởi động lại; Caddy tự lấy chứng chỉ HTTPS.
+
+Quay về chạy bằng IP (không HTTPS, chặn admin): xóa biến `SITE_DOMAIN`, đặt `SITE_URL=http://103.159.52.49/`, rồi trên VPS sửa `.env` thành `CADDYFILE=Caddyfile.ip` và chạy `docker compose up -d`.
 
 ### Lưu ý về nội dung
 

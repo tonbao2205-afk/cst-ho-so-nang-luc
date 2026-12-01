@@ -215,16 +215,26 @@ jobs:
           PORT: ${{ secrets.DEPLOY_PORT || '22' }}
           DIR: ${{ vars.DEPLOY_PATH || '~/cst-site' }}
           IMAGE: ${{ needs.docker.outputs.image }}:sha-${{ github.sha }}
+          # Tên miền của trang (biến repo SITE_DOMAIN, ví dụ ditichviet.vn). Có thì máy chủ chạy Caddyfile (HTTPS + admin);
+          # để trống thì giữ nguyên .env trên máy chủ.
+          DOMAIN: ${{ vars.SITE_DOMAIN }}
         run: |
+          SET_DOMAIN=true
+          if [ -n "$DOMAIN" ]; then
+            printf '%s' "$DOMAIN" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' || { echo "SITE_DOMAIN không hợp lệ: $DOMAIN"; exit 1; }
+            # Đặt (hoặc thêm) DOMAIN và CADDYFILE trong .env trên máy chủ.
+            SET_DOMAIN="{ grep -q '^DOMAIN=' .env && sed -i 's#^DOMAIN=.*#DOMAIN=$DOMAIN#' .env || echo 'DOMAIN=$DOMAIN' >> .env; }; { grep -q '^CADDYFILE=' .env && sed -i 's#^CADDYFILE=.*#CADDYFILE=Caddyfile#' .env || echo 'CADDYFILE=Caddyfile' >> .env; }"
+          fi
           # Image công khai trên ghcr.io nên máy chủ kéo được không cần đăng nhập.
           ssh -i ~/.ssh/deploy -p "$PORT" -o StrictHostKeyChecking=yes -o BatchMode=yes "$USER@$HOST" \
-            "set -e; cd $DIR; sed -i 's#^IMAGE=.*#IMAGE=$IMAGE#' .env; docker compose pull -q app; docker compose up -d; docker image prune -f >/dev/null; sleep 10; docker compose ps"
+            "set -e; cd $DIR; sed -i 's#^IMAGE=.*#IMAGE=$IMAGE#' .env; $SET_DOMAIN; docker compose pull -q app; docker compose up -d; docker image prune -f >/dev/null; sleep 10; docker compose ps"
 
       - name: Kiểm tra trang sau khi deploy
         env:
           URL: ${{ vars.SITE_URL || format('http://{0}/', secrets.DEPLOY_HOST) }}
         run: |
-          for i in 1 2 3 4 5 6; do
+          # Chờ tới 3 phút: lần đầu chạy tên miền, Caddy cần thời gian lấy chứng chỉ HTTPS.
+          for i in $(seq 1 36); do
             code=$(curl -s -o /dev/null -w '%{http_code}' "$URL") && [ "$code" = 200 ] && { echo "Trang trả về 200: $URL"; exit 0; }
             sleep 5
           done
